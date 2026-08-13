@@ -176,8 +176,12 @@ function render(res) {
 
   if (res.action === 'summarize') {
     const list = a => (a || []).map(x => `<li>${esc(x)}</li>`).join('');
-    const el = card(`<span class="tag brass">Before I run it</span>
+    const el = card(`<span class="tag ${res.needs_input ? 'err' : 'brass'}">
+        ${res.needs_input ? 'Before I run it · needs input' : 'Before I run it'}</span>
       <p class="q">${esc(res.summary)}</p>
+      ${res.unresolved?.length ? `<div class="muted" style="color:#8c3b2e">
+         Still unresolved — answer below, or confirm to run without it:</div>
+         <ul>${list(res.unresolved)}</ul>` : ''}
       ${res.produces?.length ? `<div class="muted">Produces:</div><ul>${list(res.produces)}</ul>` : ''}
       ${res.filters?.length ? `<div class="muted" style="margin-top:8px">Filters:</div><ul>${list(res.filters)}</ul>` : ''}
       <div class="askbar" style="margin-top:16px;margin-bottom:0">

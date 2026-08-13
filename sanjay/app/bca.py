@@ -15,6 +15,7 @@ talk its way past step 4.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -26,6 +27,8 @@ from config import settings
 from count_fix import sanitize
 from llm import LLMClient, LLMError
 from sql_verify import verify
+
+log = logging.getLogger("sanjay.bca")
 
 MAX_CLARIFICATIONS = 4          # hard stop; never interrogate the user
 MAX_REPAIR_ATTEMPTS = 2         # attempts to fix SQL the verifier rejects
@@ -229,6 +232,10 @@ class Conversation:
     modules: list = field(default_factory=list)
     turns: list = field(default_factory=list)
     clarifications: int = 0
+    # Every question put to the user, in order. Kept so that when the ladder
+    # runs out we can say WHICH things are still unsettled instead of asking
+    # for a confirmation with nothing behind it.
+    asked: list = field(default_factory=list)
     confirmed: bool = False
     summary: dict = field(default_factory=dict)
     schema_block: str = ""
@@ -238,6 +245,61 @@ class Conversation:
 
     def as_messages(self) -> list:
         return [{"role": t.role, "content": t.content} for t in self.turns]
+
+
+VALID_RUNGS = ("C", "B", "A")
+
+
+def _rung(value) -> str:
+    """The ladder rung, or '?' if the model did not give a usable one.
+
+    The rung drives the chip the user reads above the question, so quietly
+    calling an unlabelled question 'C' puts wrong words on screen. '?' is
+    honest and shows up in the log as drift.
+    """
+    rung = str(value or "").strip().upper()
+    if rung in VALID_RUNGS:
+        return rung
+    log.warning("clarify came back with rung %r — not one of %s",
+                value, "/".join(VALID_RUNGS))
+    return "?"
+
+
+def _one_question(text: str) -> str:
+    """Keep the first question. Stage 1 allows exactly one at a time.
+
+    Stacking is a [MODEL] rule that nothing used to check, so a two-part
+    question reached the user and they could only answer half of it.
+    """
+    if text.count("?") <= 1:
+        return text
+    first = text.split("?", 1)[0].strip() + "?"
+    log.warning("clarify stacked %d questions; kept the first", text.count("?"))
+    return first
+
+
+def _describes(reply: dict) -> list:
+    """Plain-English lines for what the generated query would produce."""
+    out = []
+    select = str(reply.get("select") or "").strip()
+    group_by = str(reply.get("group_by") or "").strip()
+    if group_by:
+        out.append(f"one row per {group_by.split('.')[-1]}")
+    if select:
+        out.append(f"columns: {select}")
+    if reply.get("sort"):
+        order = str(reply.get("order_by") or "DESC").upper()
+        out.append(f"sorted by {reply['sort']} {order}")
+    return out
+
+
+def _filters(reply: dict) -> list:
+    """The conditions the query would apply, one per line."""
+    where = str(reply.get("where") or "").strip()
+    if not where:
+        return ["no filter — all records"]
+    return [part.strip() for part in re.split(r"\s+AND\s+", where, flags=re.I)
+            if part.strip()]
 
 
 class Planner:
@@ -297,27 +359,51 @@ class Planner:
         return self._police(reply, convo)
 
     def _police(self, reply: dict, convo: Conversation) -> dict:
-        """Enforce step 4: no generation before explicit confirmation."""
+        """Enforce Stage 1 in code, not in hope.
+
+        Everything here is a backstop for a rule the model is also told. Each
+        one fires silently by design — but it must never hand the user an
+        empty summary, because a confirmation with nothing behind it is an
+        assumption wearing a confirm button.
+        """
         action = str(reply.get("action") or "").lower()
 
         if action == "generate" and not convo.confirmed:
-            # The model skipped the summary. Downgrade rather than obey.
+            # The model skipped the summary. Downgrade rather than obey — and
+            # keep the parts it already worked out, so the user is confirming
+            # something they can actually read.
             return {
                 "action": "summarize",
                 "summary": reply.get("explanation")
                            or "Run the query prepared for this question.",
-                "produces": [], "filters": [],
+                "produces": _describes(reply),
+                "filters": _filters(reply),
                 "note": "Confirm before this runs.",
             }
 
         if action == "clarify":
+            question = str(reply.get("question") or "").strip()
+
             if convo.clarifications >= MAX_CLARIFICATIONS:
-                return {"action": "summarize",
-                        "summary": "Proceeding with the details gathered so far.",
-                        "produces": [], "filters": []}
+                # Out of questions, not out of honesty: say what is settled and
+                # name what is not. Never assume the answer (founder ruling,
+                # 13 Aug 2026 — see query-generation-rules/ Stage 1).
+                unresolved = convo.asked[-1:] + ([question] if question else [])
+                return {
+                    "action": "summarize",
+                    "summary": "I have asked as much as I should. Here is what "
+                               "I can run with what you have told me.",
+                    "produces": [], "filters": [],
+                    "unresolved": [u for u in unresolved if u],
+                    "needs_input": True,
+                }
+
             convo.clarifications += 1
+            reply["question"] = _one_question(question) or question
+            reply["rung"] = _rung(reply.get("rung"))
             reply.setdefault("options", [])
-            reply.setdefault("rung", "C")
+            if reply["question"]:
+                convo.asked.append(reply["question"])
             return reply
 
         if action == "summarize":

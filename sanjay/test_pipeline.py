@@ -82,6 +82,51 @@ async def main() -> None:
     check("clarifications are capped at 4", asked == 4, f"asked {asked}")
     check("falls through to summarize once capped", actions[-1] == "summarize")
 
+    # --- 2b. Stage 1 backstops never hand over an empty summary ------------
+    print("\nStage 1 — the ladder is honest when it runs out")
+    llm = ScriptedLLM([{"modules": ["Lead"]}] + [dict(clarify)] * 6)
+    planner = Planner(llm, idx)
+    convo = Conversation(question="leads by source")
+    convo.add("user", convo.question)
+    capped = None
+    for _ in range(6):
+        capped = await planner.step(convo)
+        convo.add("user", "YTD")
+    check("cap names what is still unresolved",
+          bool(capped.get("unresolved")), str(capped))
+    check("cap flags that input is wanted", capped.get("needs_input") is True)
+    check("cap never claims to have assumed an answer",
+          "assum" not in capped["summary"].lower(), capped["summary"])
+    check("questions asked are recorded", len(convo.asked) == 4, str(convo.asked))
+
+    print("\nStage 1 — a premature generate keeps its detail")
+    llm = ScriptedLLM([{"modules": ["Lead"]},
+                       {"action": "generate", "table": "leads",
+                        "select": "leads.lead_source, COUNT(leads.id) AS n",
+                        "where": "leads.status = 'Converted' AND leads.deleted_at IS NULL",
+                        "group_by": "leads.lead_source", "sort": "n",
+                        "explanation": "leads by source"}])
+    planner = Planner(llm, idx)
+    convo = Conversation(question="leads by source")
+    convo.add("user", convo.question)
+    downgraded = await planner.step(convo)
+    check("downgrade is still a summary", downgraded["action"] == "summarize")
+    check("downgrade says what it produces", bool(downgraded["produces"]),
+          str(downgraded))
+    check("downgrade lists each filter separately",
+          len(downgraded["filters"]) == 2, str(downgraded["filters"]))
+
+    print("\nStage 1 — rung and one-question-at-a-time")
+    from bca import _rung, _one_question
+    check("a valid rung passes through", _rung("b") == "B")
+    check("a missing rung is not relabelled C", _rung(None) == "?")
+    check("a bogus rung is not relabelled C", _rung("urgent") == "?")
+    check("a single question is untouched",
+          _one_question("Which period?") == "Which period?")
+    check("stacked questions are cut to the first",
+          _one_question("Which period? And which metric?") == "Which period?",
+          _one_question("Which period? And which metric?"))
+
     # --- 3. bad SQL is caught and repaired before it can be fired ----------
     print("\nVerify-and-repair loop")
     bad = {"action": "generate", "table": "opportunities",
