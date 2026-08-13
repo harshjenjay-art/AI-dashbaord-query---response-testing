@@ -52,29 +52,38 @@ Learned: <date> — <the failure or confirmation that produced it>
 
 ---
 
-## Worked example (how the GROUP BY rule was added)
+## Worked example (the GROUP BY rule — and why it was rewritten)
+
+The v2.0 entry read: *"No GROUP BY, cannot be smuggled — the soft-delete auto-filter appends `AND base.deleted_at IS NULL` **after** the WHERE content, landing GROUP BY mid-clause. All grouping = fan-out."*
+
+**It was wrong**, and it is worth knowing why: the rule was inferred from one failure (Q7 returned "SQL rejected by database") rather than from the SQL the server actually built. A later 500 leaked that SQL — `where leads.deleted_at is null and 1=1 GROUP BY ...` — showing the filter is **prepended**. The real cause of Q7 was a *trailing `ORDER BY`*, not the GROUP BY. One wrong inference cost a fan-out architecture: N calls where one would do.
+
+The replacement, written from tested behaviour:
 ```
-### [Stage 4] — No GROUP BY, cannot be smuggled   [CODE]
-The API has no GROUP BY param; smuggling it into `query` breaks because the
-soft-delete auto-filter appends AND base.deleted_at IS NULL after the WHERE
-content, landing GROUP BY mid-clause → invalid SQL. All grouping = fan-out.
-Correct: run_grouped_query(...) fans out per bucket/enum.
-Not: "query": "... GROUP BY lead_month"
-Enforced: aggregate-without-group-by hard block in verification.
-Learned: 11 Aug 2026 — Q7 month-on-month returned "SQL rejected by database".
+### [Stage 4] — GROUP BY goes at the end of `query`   [CODE]
+The soft-delete filter is PREPENDED, so your query text ends the WHERE clause
+— exactly where GROUP BY belongs. Something must precede it (bare GROUP BY
+500s; use 1=1) and nothing may follow it (trailing ORDER BY/LIMIT fail).
+Correct: "query": "1=1 GROUP BY leads.lead_source", sort via the `sort` param
+Not: "query": "GROUP BY leads.lead_source ORDER BY n DESC"
+Enforced: aggregate-without-group-by block; trailing-clause check.
+Learned: 13 Aug 2026 — 42 groups summed to 153,224, matching the ungrouped
+total exactly. Supersedes the v2.0 rule, which was inferred, not tested.
 ```
+
+**The lesson about lessons: infer the rule from the SQL the server built, not from the fact that a query failed.** A failure tells you *that* something is wrong, never *what*.
 
 ---
 
 ## RULED — closed decisions (kept for the record)
+- **Multi-table joins / subqueries** — settled by live test 13 Aug 2026, not by ruling. **JOINs work** (`FROM a JOIN b ON b.id = a.real_column`), provided the ON column is main-homed, not a pivot field. **Subqueries are impossible** — they need the `SELECT` keyword, which the API blocks in every parameter. Doc V4 was wrong about subqueries. Now Stage 4. See rules v3.0.
 - **The 4-clarification cap** — ruled 13 Aug 2026. At the cap: summarize what is known **and name every unanswered question** (`unresolved` + `needs_input`); never auto-assume. Also corrected the premise — the build never auto-generated; it downgrades to `summarize`. Now Stage 1, tagged [CODE]. See rules v2.1.
 
 ## PENDING DECISIONS (unresolved — do not silently pick one)
 These are open conflicts awaiting the founder's ruling. Until ruled, use the **safe default** noted.
 
-1. **Multi-table joins / subqueries.** The API doc says inline JOINs and select-list subqueries are allowed; Claude Code's build currently restricts to one base table + `_cstm`.
-   - **Safe default until ruled:** treat multi-join/subquery as "allowed by API, verify per case with a live test" — don't hard-code a single-table-only limit, and don't assume complex joins work until tested.
-   - **Founder/testing to decide:** confirm by firing a real 2-table join + a real select-subquery against UAT, then lock the true limit here.
+*(None open. Both prior entries were settled on 13 Aug 2026 — see RULED above.)*
+
 
 ---
 

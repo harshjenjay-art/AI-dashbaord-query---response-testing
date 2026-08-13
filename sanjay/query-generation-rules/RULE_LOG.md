@@ -5,6 +5,19 @@ Each entry: date · stage · rule · tag · what triggered it.
 
 ---
 
+### 2026-08-13 — v3.0 · Stage 4/5 corrected by live test (closes pending decision #2)
+Twelve probes against `enjayworld.njcrm.in`, read-only, small limits.
+
+- **[Stage 4] GROUP BY belongs at the end of `query`** · [CODE] · **REVERSES the v2.0 rule.** The soft-delete filter is **prepended**, not appended — proven by SQL leaked in a 500: `where leads.deleted_at is null and 1=1 GROUP BY leads.lead_source`. Your text ends the WHERE clause, which is where GROUP BY goes. Correctness: 42 `lead_source` groups summed to **153,224**, matching the ungrouped `COUNT(leads.id)` exactly.
+- **[Stage 4] Something must precede GROUP BY** · [CODE] · bare `GROUP BY ...` = 500 syntax error; prefix `1=1`.
+- **[Stage 4] Nothing may follow GROUP BY** · [CODE] · trailing `ORDER BY` fails with `Unknown column 'n' in 'order clause'` — the endpoint runs a `count(*) as aggregate` pagination query where the alias does not exist; trailing `LIMIT` is a syntax error. Use the `sort`/`order_by`/`limit` **parameters**. *(This, not the GROUP BY, was the true cause of the Q7 failure that produced the wrong v2.0 rule.)*
+- **[Stage 5] Fan-out demoted from mandate to fallback** · [CODE] · structural. One native grouped call is the default: one request instead of N, atomically consistent, proven exact.
+- **[Stage 4] Multi-table JOINs work** · [MODEL] · `leads.id, users.name FROM leads JOIN users ON users.id = leads.assigned_user_id` returns rows; the same join with `COUNT` + `GROUP BY users.name` also works. **The ON column must be main-homed** — `opportunities.account_id` is pivot-homed and fails with `Unknown column ... in 'on clause'`, which is Stage 2's pivot rule showing up at the SQL layer. Closes pending decision #2. To be promoted to [CODE] once the verifier can validate a second table.
+- **[Stage 4] Subqueries are impossible** · [CODE] · they require `SELECT`, blocked in every parameter. Doc V4's claim that select-list subqueries are allowed is wrong.
+- **[Stage 3] `SELECT` is forbidden in every parameter** · [CODE] · corrected from "allowed only in `select`". 422 in `select`, `query` and `sort` alike.
+- **[Stage 4] No cross-module auto-resolution** · [CODE] · naming `accounts.name` while querying `opportunities` does not make the API join for you — `Unknown column` in the field list. Write the JOIN.
+- **[Meta] `HOW_TO_EXTEND.md` worked example rewritten** · it had been teaching the disproven rule as the model to copy. Added the lesson that produced it: infer a rule from the SQL the server built, not from the bare fact that a query failed.
+
 ### 2026-08-13 — v2.1 · Stage 1 hardened (closes pending decision #1)
 - **[Stage 1] At the cap, name the gaps** · [CODE] · list every unanswered question in `unresolved` and set `needs_input`; never state or imply an assumed answer. Triggered: founder ruling 13 Aug 2026. The cap previously returned `"Proceeding with the details gathered so far."` with empty `produces`/`filters` — a confirmation with nothing behind it, which is a silent assumption wearing a confirm button. Enforced: `_police()` in `app/bca.py`, questions tracked on `Conversation.asked`.
 - **[Stage 1] Correction to the record** · [CODE] · the build never auto-generated after 4 rounds; it downgrades to `summarize`, and `/api/confirm` was always the only path that runs anything. Triggered: audit of `_police()` while answering "are we following the B-C-A rule". The v2.0 OPEN POINT overstated the conflict.

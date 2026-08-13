@@ -1,5 +1,5 @@
 # Sangam CRM — Query Generation & Execution Rules (CANONICAL)
-**v2.1 · 13 Aug 2026 · IST**
+**v3.0 · 13 Aug 2026 · IST**
 
 > **This is the single source of truth for how a business question becomes a safe, correct query and a real answer.** It supersedes all earlier scattered notes. Every rule here is either **grounded in the verified schema**, **discovered by testing the live API**, or **locked by the founder in session**. When a new rule is learned, append it (see `HOW_TO_EXTEND.md`) and bump the version.
 >
@@ -12,7 +12,7 @@ A business question becomes an answer in six stages. Never skip one.
 
 ```
 Question → [1] Clarify (B-C-A) → [2] Ground on schema → [3] Construct SQL
-        → [4] Verify (schema as judge) → [5] Execute (fan-out if grouped) → [6] Return
+        → [4] Endpoint limits → [5] Execute → [6] Verify (schema as judge), fire, Return
 ```
 
 The verified schema is used **twice**: once as *input* (so the model has the facts) and again as *judge* (so the output is checked). Belief, then proof. That's why a wrong query fails loudly instead of returning a plausible wrong number.
@@ -73,15 +73,26 @@ Everything here is checked against the verified schema index. Nothing outside it
   - → **Never use `UNION`** — multi-dimension "a/b/c" reports stay as **separate calls**, never merged.
   - → Avoid `substring`, `hex` — use `LEFT()`, `DATE_FORMAT()`, `COALESCE()`, `NULLIF()`, `CASE WHEN`.
 - **Forbidden characters:** `--`, `/*`, `#`, `;`. No inline comments, no statement chaining. **[CODE]**
-- **`SELECT` keyword allowed only in the `select` field** — blocked in `query` and `sort`. **[CODE]**
+- **The `SELECT` keyword is forbidden in EVERY parameter** — `select`, `query` and `sort` alike (422 `forbidden keyword: 'select'`). Supply a bare column list; add `FROM ... JOIN ...` after it if you need a join. *(Corrected 13 Aug 2026 — v2.0 said it was allowed inside `select`. It is not.)* **[CODE]**
 
 ---
 
 ## STAGE 4 — The endpoint's physical limits  **[CODE — discovered by live testing]**
 These were found by firing real queries at the CRM. Treat as hard constraints.
 
-- **`select`** = bare column list *or* full `SELECT ... FROM ... [JOIN ...]`. Inline JOINs, aliases, aggregates, and select-list subqueries are documented as allowed. *(Claude Code's build currently restricts to one base table + `_cstm`; treat multi-join/subquery as "allowed by API, verify per case" — do not hard-code a false single-table limit without testing.)*
-- **No `GROUP BY` parameter exists.** A bare `GROUP BY` errors (500). It **cannot** be smuggled into `query`: the soft-delete auto-filter appends `AND base.deleted_at IS NULL` **after** your WHERE content, so any trailing `GROUP BY`/`ORDER BY`/`LIMIT` lands mid-clause and produces invalid SQL. **All grouping = fan-out (Stage 5).** **[CODE: aggregate-without-group-by is a hard block.]**
+> **Everything in this stage was re-tested end-to-end on 13 Aug 2026 against `enjayworld.njcrm.in`.** Two rules were wrong and are corrected below; the evidence is in `RULE_LOG.md`. Do not restore the old wording without new tests.
+
+- **`select`** = a bare column list, optionally followed by `FROM ... [JOIN ...]`. **The `SELECT` keyword itself is forbidden** in `select`, `query` and `sort` — 422 `"The query contains the forbidden keyword: 'select'."` **[CODE]**
+  - Omit `FROM` and the API infers the table from the column prefix (`leads.x` → `FROM leads`).
+- **Multi-table JOINs work.** Verified: `leads.id, users.name FROM leads JOIN users ON users.id = leads.assigned_user_id` returns rows, and the same join with `COUNT(leads.id)` + `GROUP BY users.name` returns grouped rows. **The ON column must be a real main-table column** — joining on a **pivot-homed** field fails (`opportunities.account_id` → `Unknown column ... in 'on clause'`), because a pivot relationship is not a column. Check `home` in the schema index before writing an ON.
+  > **The build still refuses joins, on purpose.** `_endpoint_errors()` keeps its `join-not-supported` block and `PLANNER_SYSTEM` still says one table only. That is now *known to be conservative rather than true* — but `sql_verify` can only validate fields against **one** module today, so lifting the block before teaching the verifier would trade a false "no" for a possible silent wrong answer, which Stage 2 exists to prevent. **Sequence: teach the verifier multi-table validation → then lift the block → then promote this rule to [CODE].** Until then it stays **[MODEL]** and unused.
+- **Subqueries are impossible**, in `select` or `query` — they require the `SELECT` keyword, which is blocked. Doc V4's claim that select-list subqueries are allowed is **wrong**. **[CODE]**
+- **`GROUP BY` CAN be appended to `query`, and this is the supported way to group.** ~~It cannot be smuggled~~ — that rule was based on a wrong premise. The soft-delete auto-filter is **PREPENDED**, not appended. The leaked SQL proves it:
+  `select ... from leads where leads.deleted_at is null and 1=1 GROUP BY leads.lead_source`
+  Your `query` text lands at the *end* of the WHERE clause, which is exactly where `GROUP BY` belongs. **[CODE]**
+  - **Something must precede it.** A bare `GROUP BY ...` is a 500 syntax error — prefix `1=1` when there are no real conditions.
+  - **Nothing may follow it.** A trailing `ORDER BY` fails (`Unknown column 'n' in 'order clause'` — the endpoint runs a `count(*) as aggregate` pagination query in which your alias does not exist) and a trailing `LIMIT` is a syntax error. Use the `sort` / `order_by` / `limit` **parameters**, which do work on aliases.
+  - **Correctness proven:** 42 `lead_source` groups summing to **153,224** — exactly the ungrouped `COUNT(leads.id)`. Nothing is dropped or double-counted.
 - **No `HAVING`** (errors). **No `ORDER BY` inside `query`** (500) — use the `sort` + `order_by` params, which operate on aliases.
 - **`query`** = WHERE clause **without** the `WHERE` keyword, and **nothing after the conditions**. When there are no conditions but a filter is still needed structurally, it's prefixed with `1=1`.
 - **`limit`** 1–1000 (default 100); above 1000 rejected. **`offset`** ≥ 0.
@@ -90,15 +101,23 @@ These were found by firing real queries at the CRM. Treat as hard constraints.
 
 ---
 
-## STAGE 5 — Execute: grouping = fan-out  **[CODE]**
-No GROUP BY, so grouping is emulated client-side. Route **everything** through one swappable function — `run_grouped_query(select, group_dimension, filters)` — so it becomes a single native GROUP BY call the day the backend adds support.
+## STAGE 5 — Execute  **[CODE]**
+
+> **CORRECTED 13 Aug 2026 — fan-out is no longer the default.** v2.0 mandated client-side fan-out because it believed `GROUP BY` was impossible. It is not (Stage 4). **One native grouped call is the default**: it is one request instead of N, atomically consistent, and proven exact (42 groups → 153,224, matching the ungrouped total). Fan-out survives only as a fallback for the cases below.
+
+- **Default: one call.** Put `GROUP BY <col>` at the end of `query`, prefixed by `1=1` if there are no conditions, and sort with the `sort` / `order_by` parameters. **[CODE]**
+- **`meta.total_records` is the LARGEST GROUP on a grouped call, not the number of groups** — the 42-group call reported 88,957, which is the Web Site bucket. Use the row count. **[CODE]**
+- **Fan-out remains correct for:** an open-ended dimension where you need buckets the SQL cannot express (custom date bands, derived categories), or a result set that would exceed `limit` 1000 groups.
+- **For a pure count, don't pull rows:** `limit: 1`, read `meta.total_records` (ungrouped, so it is trustworthy).
+
+### If you do fan out (fallback only)
 
 - **Known-enum dimension** (`lead_source`, `opportunity_type`, `status`, `hierarchy`): one filtered `COUNT(base.id)` per enum value (values from `dom_wise_count`); read `meta.total_records`; assemble in code.
 - **Time buckets** (month/day/quarter): one count per bucket with a UTC date range; the caller knows each bucket's label — don't `DATE_FORMAT` in select.
 - **Open-ended dimension** (city, free-text product, user names): pull the raw column paginated and aggregate in code, or discover distinct values first, then fan out.
 - **Grouped `SUM`/`AVG`:** fire the filtered aggregate per bucket/enum, or aggregate pulled rows in code — counts alone won't give sums.
-- **For a pure count, don't pull rows:** `limit: 1`, read `meta.total_records`.
-- **Rate limit 60/min** → throttle to ~1/second; batch; cache. **[CODE]**
+
+**Rate limit 60/min** → throttle to ~1/second; batch; cache. Applies to every call, fanned out or not. **[CODE]**
 
 ---
 
@@ -141,6 +160,7 @@ Everything in the left column can drift (as seen with routing/field bugs). Every
 | Version | Date | What changed |
 |---|---|---|
 | v1.0 | (earlier) | Initial B-C-A + COUNT(id) + verification rules (Claude Code's first summary) |
+| v3.0 | 13 Aug 2026 | **Stage 4 + 5 corrected by live test.** GROUP BY *can* be appended to `query` — the v2.0 premise was backwards: the soft-delete filter is PREPENDED (`where deleted_at is null and <your query>`), so a trailing GROUP BY lands where it belongs. Proven exact: 42 groups summing to 153,224, matching the ungrouped total. Stage 5's fan-out mandate therefore **reversed** — one native grouped call is the default, fan-out is a fallback. Pending decision #2 settled: multi-table JOINs work (ON column must be main-homed, not a pivot); subqueries are impossible (`SELECT` blocked in every parameter) — doc V4 was wrong. Also pinned: bare GROUP BY 500s (prefix `1=1`); trailing ORDER BY/LIMIT inside `query` fail (use the parameters). |
 | v2.1 | 13 Aug 2026 | Stage 1 hardened. Founder ruled the 4-clarification cap: never auto-assume — at the cap, list every unanswered question (`unresolved`) and set `needs_input`, so confirmation happens with the gaps visible. Closed pending decision #1. Corrected the OPEN POINT's false claim that the build auto-generates (it downgrades to `summarize`; `/api/confirm` was always the only path that runs anything). Three further [CODE] backstops added: every summary states what it produces (including a downgraded premature `generate`, which previously emitted empty `produces`/`filters`); the rung is validated to C/B/A instead of silently defaulting to `C`; one-question-at-a-time promoted [MODEL] → [CODE] after audit found nothing had ever checked it. |
 | v2.0 | 11 Aug 2026 | Canonical rewrite. Reconciled against verified API doc V4 + metadata JSON. Fixed: decision-maker = `hierarchy='00'`; UNION forbidden (a/b/c stays separate calls); GROUP-BY-smuggle failure documented; `total_records` grouped-query caveat; corrected the "one table/no subqueries" over-restriction to "verify per case"; tagged every rule [MODEL]/[CODE]; flagged the 4-clarification-cap conflict as a pending founder decision. |
 
