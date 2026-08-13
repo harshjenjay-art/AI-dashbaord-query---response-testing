@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sys
 import uuid
 
@@ -30,6 +31,7 @@ from crm_client import CRMError, SangamCRMClient                 # noqa: E402
 from llm import LLMClient, LLMError                              # noqa: E402
 import errlog                                                     # noqa: E402
 import resolve                                                    # noqa: E402
+import trial                                                      # noqa: E402
 
 log = logging.getLogger("sanjay")
 logging.basicConfig(level=logging.INFO,
@@ -181,6 +183,34 @@ async def confirm(req: ConfirmRequest) -> JSONResponse:
                             "configured — add credentials to .env to run it.")
         return JSONResponse(payload)
 
+    # A join through a pivot that has parallel siblings cannot be settled from
+    # the schema — they all look equally valid and give different answers. So
+    # run the user's own question against each and rank by how much of the
+    # real total each accounts for. Nothing is hardcoded: if the CRM gains a
+    # new numbered pivot tomorrow, it is measured like the rest.
+    alts = _parallel_pivots(plan)
+    if alts:
+        ranked = await trial.rank_pivots(_crm, plan, alts)
+        best = next((r for r in ranked if r.get("recommended")), None)
+        if best and len([r for r in ranked if r.get("coverage", 0) > 0.01]) > 1:
+            payload["pivot_trial"] = [
+                {k: r[k] for k in ("pivot", "coverage", "rows", "recommended")
+                 if k in r} for r in ranked]
+            payload["pivot_note"] = (
+                f"`{plan.table}` reaches this field through {len(alts)} parallel "
+                f"relationships. Ran the question against each — "
+                f"`{best['pivot']}` accounts for {best['coverage']:.0%} of the "
+                f"total, the most of any, so it was used.")
+            if best["pivot"] not in plan.join:
+                plan.join = trial._swap(
+                    plan.join, alts[0]["pivot"], best["pivot"],
+                    {alts[0].get("related_fk"): best and next(
+                        (c.get("related_fk") for c in alts
+                         if c["pivot"] == best["pivot"]), None)})
+                reply["sql"] = plan.display_sql()
+                payload["sql"] = reply["sql"]
+                payload["api_payload"] = plan.api_payload(settings.result_limit)
+
     try:
         result = await _crm.custom_query(
             select=plan.select,
@@ -222,6 +252,19 @@ async def confirm(req: ConfirmRequest) -> JSONResponse:
         "elapsed_ms": result.elapsed_ms,
     })
     return JSONResponse(payload)
+
+
+def _parallel_pivots(plan) -> list:
+    """Candidates for any pivot this plan joins that has siblings."""
+    if not plan.join or not _index:
+        return []
+    joined = {t.lower() for t in re.findall(r"\bJOIN\s+(\w+)", plan.join, re.I)}
+    for mod in _index.modules.values():
+        for f in mod.fields.values():
+            if f.ambiguous_pivot and any(
+                    c["pivot"].lower() in joined for c in f.pivot_candidates):
+                return f.pivot_candidates
+    return []
 
 
 async def _advance(session_id: str, convo: Conversation) -> JSONResponse:

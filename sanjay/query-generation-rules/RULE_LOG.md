@@ -5,6 +5,11 @@ Each entry: date · stage · rule · tag · what triggered it.
 
 ---
 
+### 2026-08-13 — v3.6 · measure, do not memorise
+- **[Stage 5] Parallel pivots are ranked by running the actual question** · [CODE] · `app/trial.py`. Founder ruling: a manual pivot mapping breaks when the schema changes, so nothing is stored. Each candidate is run against this question, compared to a no-join baseline, and ranked by coverage. Live on state-wise closed-won: account_opportunity_1 99.1% (34,421 of 34,723), account_opportunity 98.4%, _2/_3 0.1%. The recommendation is the OPPOSITE of the one I would have hardcoded.
+- **[Stage 2] Similar fields are ranked by RECENT record count** · [MODEL] · the schema block now carries a 6-month count beside each field and flags STALE where a field has history but nothing in 6 months. Two fields can both look populated while only one is still written to; a dead field returns rows that stop at some date, which reads as a real answer.
+- **[bug] The trial ranked nothing until the base pivot was read from the plan** · it assumed `candidates[0]`, which is export order (`account_opportunity_2`), not the pivot the query actually joins. Every swap was a no-op, so all four variants ran the identical query and reported identical coverage — which reads as "they agree" rather than "the test did not run". Caught because the numbers contradicted an earlier manual test.
+
 ### 2026-08-13 — v3.5 · parallel pivots measured, not guessed (CORRECTS v3.4)
 - **[Stage 2] RETRACTED: "the unnumbered pivot is the live one"** · the v3.4 claim was wrong. It rested on probing all four candidates with `opportunity_id`, which only the unnumbered pivot has — the others use `opportunity_id_1/_2/_3`, so they failed for the wrong reason and I read that as "not real". Probed with each pivot's own FK: account_opportunity 50,915 links, account_opportunity_1 50,140, _3 49, _2 44. All four carry data.
 - **[Stage 2] Parallel pivots give DIFFERENT answers — never auto-pick** · [CODE] · same state-wise closed-won question: account_opportunity -> 100 states, 34,050 deals, top Maharashtra 1.19B; account_opportunity_1 -> 66 states, 34,420 deals, top **Gujarat** 1.48B. True ungrouped total 34,722 deals, so neither is complete. Two plausible answers naming different top states is exactly the silent-wrong-answer class.

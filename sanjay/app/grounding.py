@@ -130,6 +130,15 @@ def _describe_module(mod: si.Module, period: str) -> str:
         if not f.populated:
             continue                     # never offer a field with no data
         entry = f"  {f.back_name}  ({f.count_in(period):,})"
+        # Two fields can both look populated while only one is still in use.
+        # Showing the recent window lets the model prefer the live one when a
+        # question could be answered by either — a dead field returns rows
+        # that stop at some date, which reads as a real answer.
+        recent = f.count_in("6m")
+        if recent or f.count_in("24m"):
+            entry += f" [6m: {recent:,}]"
+            if not recent:
+                entry += " STALE — nothing in 6 months"
         if f.enum:
             keys = list(f.enum)[:MAX_ENUM_KEYS]
             more = "" if len(f.enum) <= MAX_ENUM_KEYS else ", ..."
