@@ -1,5 +1,5 @@
 # Sangam CRM — Query Generation & Execution Rules (CANONICAL)
-**v3.1 · 13 Aug 2026 · IST**
+**v3.2 · 13 Aug 2026 · IST**
 
 > **This is the single source of truth for how a business question becomes a safe, correct query and a real answer.** It supersedes all earlier scattered notes. Every rule here is either **grounded in the verified schema**, **discovered by testing the live API**, or **locked by the founder in session**. When a new rule is learned, append it (see `HOW_TO_EXTEND.md`) and bump the version.
 >
@@ -148,7 +148,8 @@ Findings go back to the model as a **repair prompt**. If it still won't verify, 
 ### Execution & afterwards  **[CODE]**
 - `401` → re-login. `429` → back off. `400` → table not found, re-verify. `422` → validation/blocked/`*`/missing select, fix don't retry blindly.
 - **`500` leaks raw SQL — log server-side, never show the user.** Show a sanitized "query could not run."
-- **User IDs → names resolved after rows return** — a cached lookup on the way out, not a join.
+- **User IDs → names resolved after rows return** — a cached lookup on the way out, not a join. **[CODE]**
+- **Never show a raw id in the result table.** A `*_user_id` column is REPLACED by the person's name (`assigned_user_id` → `assigned_user_name`), not shown beside it. A 36-character UUID means nothing to the reader and crowds out the numbers. The id remains in the raw server-side result if anything needs to trace a row back. *(Founder ruling, 13 Aug 2026 — earlier build kept both columns.)* **[CODE: `resolve.annotate()`]**
 - **Result rows never go back to the model.** No customer data re-enters the prompt.
 - **Return to the user:** the generated SQL (read-only), the result rows, and the record count. Nothing hidden.
 
@@ -178,6 +179,7 @@ Everything in the left column can drift (as seen with routing/field bugs). Every
 | Version | Date | What changed |
 |---|---|---|
 | v1.0 | (earlier) | Initial B-C-A + COUNT(id) + verification rules (Claude Code's first summary) |
+| v3.2 | 13 Aug 2026 | Stage 6: raw ids never reach the result table — a user-id column is replaced by the name, not shown alongside it (founder ruling). |
 | v3.1 | 13 Aug 2026 | Rulings executed. `NOW()`/`INTERVAL` confirmed live and added to supported functions, with a server-local-time caveat (Stage 3). `SELECT`-blocked-everywhere pinned as its own Stage 4 rule after a controlled re-test — and the corollary recorded: `FROM`/`JOIN` are **not** blocked, so inline joins survive. `meta.total_records` grouped-call caveat promoted to its own rule. Verifier gaps closed: a field qualified to a table absent from FROM is now `unknown-table` (was silently passed); bare table aliases are now rejected (`AS` rule was tagged [CODE] while nothing enforced it); `event_members.event_management_id` reclassified as a direct FK, clearing a false positive on Sales query S2. Both legacy handoffs marked SUPERSEDED. |
 | v3.0 | 13 Aug 2026 | **Stage 4 + 5 corrected by live test.** GROUP BY *can* be appended to `query` — the v2.0 premise was backwards: the soft-delete filter is PREPENDED (`where deleted_at is null and <your query>`), so a trailing GROUP BY lands where it belongs. Proven exact: 42 groups summing to 153,224, matching the ungrouped total. Stage 5's fan-out mandate therefore **reversed** — one native grouped call is the default, fan-out is a fallback. Pending decision #2 settled: multi-table JOINs work (ON column must be main-homed, not a pivot); subqueries are impossible (`SELECT` blocked in every parameter) — doc V4 was wrong. Also pinned: bare GROUP BY 500s (prefix `1=1`); trailing ORDER BY/LIMIT inside `query` fail (use the parameters). |
 | v2.1 | 13 Aug 2026 | Stage 1 hardened. Founder ruled the 4-clarification cap: never auto-assume — at the cap, list every unanswered question (`unresolved`) and set `needs_input`, so confirmation happens with the gaps visible. Closed pending decision #1. Corrected the OPEN POINT's false claim that the build auto-generates (it downgrades to `summarize`; `/api/confirm` was always the only path that runs anything). Three further [CODE] backstops added: every summary states what it produces (including a downgraded premature `generate`, which previously emitted empty `produces`/`filters`); the rung is validated to C/B/A instead of silently defaulting to `C`; one-question-at-a-time promoted [MODEL] → [CODE] after audit found nothing had ever checked it. |

@@ -79,32 +79,39 @@ def user_columns(columns: list) -> list:
             if c in USER_ID_COLUMNS or c.lower().endswith("_user_id")]
 
 
-def annotate(rows: list, columns: list, names: dict) -> tuple:
-    """Add a readable name beside each user-id column.
+def _name_column(col: str) -> str:
+    """`assigned_user_id` -> `assigned_user_name`, `created_by` -> `created_by_name`."""
+    base = col[:-3] if col.lower().endswith("_id") else col
+    return f"{base}_name"
 
-    The id column is kept rather than replaced — it is what the query grouped
-    on, and dropping it would leave nothing to trace a row back by. Returns
-    the new (rows, columns).
+
+def annotate(rows: list, columns: list, names: dict) -> tuple:
+    """Replace each user-id column with the person's name.
+
+    The UUID is dropped, not kept alongside: it means nothing to the person
+    reading the table, and a column of 36-character identifiers beside the
+    numbers is noise. The id stays available server-side in the raw result if
+    anything ever needs to trace a row back. Returns the new (rows, columns).
     """
     targets = user_columns(columns)
     if not targets or not names or not rows:
         return rows, columns
 
-    out_cols = []
-    for col in columns:
-        out_cols.append(col)
-        if col in targets:
-            out_cols.append(f"{col}_name")
+    renamed = {c: _name_column(c) for c in targets}
+    out_cols = [renamed.get(c, c) for c in columns]
 
     out_rows = []
     for row in rows:
         new = {}
         for col in columns:
-            new[col] = row.get(col)
             if col in targets:
                 uid = row.get(col)
-                new[f"{col}_name"] = names.get(uid, "(unknown user)" if uid else "(unassigned)")
+                new[renamed[col]] = names.get(
+                    uid, "(unknown user)" if uid else "(unassigned)")
+            else:
+                new[col] = row.get(col)
         out_rows.append(new)
 
-    log.info("resolved names for %s", ", ".join(targets))
+    log.info("resolved %s -> %s",
+             ", ".join(targets), ", ".join(renamed[c] for c in targets))
     return out_rows, out_cols

@@ -5,6 +5,9 @@ Each entry: date · stage · rule · tag · what triggered it.
 
 ---
 
+### 2026-08-13 — v3.2 · result presentation
+- **[Stage 6] Never show a raw id in the result table** · [CODE] · `assigned_user_id` is replaced by `assigned_user_name`, not shown beside it. Triggered: founder ruling. The earlier build kept both columns deliberately — the id was what the query grouped on — but a UUID is noise to the reader, and the id is still in the raw result server-side. Enforced: `resolve.annotate()`.
+
 ### 2026-08-13 — v3.1 · rulings executed (audit steps 3-8)
 - **[Stage 3] `NOW()` + `INTERVAL` supported** · [CODE] · added to DOCUMENTED_FUNCTIONS. Triggered: F2 live test — `leads.created_at >= NOW() - INTERVAL 30 DAY` returned 200 / 2,319 rows. Cleared 9 spurious warnings across S4a/S4b/S4c/S6/S7/S11 and others; one remains (`FIELD` in Q12, still undocumented).
 - **[Stage 3] `NOW()` is server-local, not UTC** · [MODEL] · keep it in ported queries (the data was written in the same clock); prefer explicit UTC ranges in generated SQL when day boundaries matter.
