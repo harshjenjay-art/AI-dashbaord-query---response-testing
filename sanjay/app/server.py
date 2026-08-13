@@ -26,6 +26,7 @@ for path in (HERE, ROOT):                 # sibling modules + the schema layer
 
 import schema_index as si                                        # noqa: E402
 from bca import Conversation, Planner                            # noqa: E402
+import combine                                                    # noqa: E402
 from config import settings                                      # noqa: E402
 from crm_client import CRMError, SangamCRMClient                 # noqa: E402
 from llm import LLMClient, LLMError                              # noqa: E402
@@ -165,17 +166,22 @@ async def confirm(req: ConfirmRequest) -> JSONResponse:
     if str(reply.get("action")).lower() != "generate":
         return JSONResponse({"session_id": req.session_id, **reply})
 
-    plan = reply["plan"]
+    # A question whose metrics live on different record types fans out to
+    # several queries; one is just the common case. Each gets its own block so
+    # the UI can label and table them separately.
+    plans = reply["plans"]
     payload = {
         "session_id": req.session_id,
         "action": "result",
-        "sql": reply["sql"],
-        # what actually goes over the wire — shown next to the readable SQL
         "api_endpoint": "POST /api/v2/custom-query",
-        "api_payload": plan.api_payload(settings.result_limit),
         "explanation": reply.get("explanation", ""),
         "warnings": reply.get("warnings", []),
         "repairs": reply.get("repairs", 0),
+        "results": [{
+            "label": p.label,
+            "sql": p.display_sql(),
+            "api_payload": p.api_payload(settings.result_limit),
+        } for p in plans],
     }
 
     if not settings.ready:
@@ -191,52 +197,68 @@ async def confirm(req: ConfirmRequest) -> JSONResponse:
     # capability stays available as `python3 -c "from trial import ..."` and
     # via pivot_probe.py rather than on the request path, where it was
     # turning a working query into a failed one.
-    try:
-        result = await _crm.custom_query(
-            # select_param(), not select — it carries the FROM/JOIN. Sending
-            # bare columns made the API infer the base table from the first
-            # column prefix (`accounts`) and drop the join entirely, so the
-            # query failed while the LOGGED payload looked correct, because
-            # api_payload() was already using select_param(). Log and wire
-            # must read the same field.
-            select=plan.select_param(),
-            query=plan.query_param(),      # GROUP BY rides in here
-            sort=plan.sort,
-            order_by=plan.order_by if plan.sort else "",
-            limit=settings.result_limit,
-            grouped=plan.grouped,
-            display_sql=reply["sql"],
-        )
-    except CRMError as exc:
-        # exc.detail carries the raw SQL error. It must never reach the
-        # browser, but it is exactly what is needed to diagnose the failure —
-        # so it goes to the log file verbatim, and the user gets a reference.
-        ref = errlog.record(
-            "crm-query", exc.safe, exc=exc,
-            question=convo.question, sql=reply["sql"],
-            payload=payload["api_payload"], status=exc.status,
-            detail=exc.detail, modules=convo.modules)
-        log.error("custom-query failed (%s) [ref %s]: %s",
-                  exc.status, ref, exc.detail)
-        payload["error"] = f"{exc.safe} (logged as {ref})"
-        payload["error_ref"] = ref
-        return JSONResponse(payload)
+    for plan, block in zip(plans, payload["results"]):
+        try:
+            result = await _crm.custom_query(
+                # select_param(), not select — it carries the FROM/JOIN.
+                # Sending bare columns made the API infer the base table from
+                # the first column prefix (`accounts`) and drop the join
+                # entirely, so the query failed while the LOGGED payload
+                # looked correct, because api_payload() was already using
+                # select_param(). Log and wire must read the same field.
+                select=plan.select_param(),
+                query=plan.query_param(),      # GROUP BY rides in here
+                sort=plan.sort,
+                order_by=plan.order_by if plan.sort else "",
+                limit=settings.result_limit,
+                grouped=plan.grouped,
+                display_sql=block["sql"],
+            )
+        except CRMError as exc:
+            # exc.detail carries the raw SQL error. It must never reach the
+            # browser, but it is exactly what is needed to diagnose the
+            # failure — so it goes to the log file verbatim, and the user gets
+            # a reference. One query failing does not cancel the others: a
+            # half-answer the user can see beats a blank page, as long as the
+            # failed half says so in its own block.
+            ref = errlog.record(
+                "crm-query", exc.safe, exc=exc,
+                question=convo.question, sql=block["sql"],
+                label=plan.label, payload=block["api_payload"],
+                status=exc.status, detail=exc.detail, modules=convo.modules)
+            log.error("custom-query failed (%s) [ref %s]: %s",
+                      exc.status, ref, exc.detail)
+            block["error"] = f"{exc.safe} (logged as {ref})"
+            block["error_ref"] = ref
+            continue
 
-    # The query read one table, so any user column is still a UUID. Resolve it
-    # here, on the way to the browser — the SQL is untouched.
-    rows, columns = result.rows, result.columns
-    if resolve.user_columns(columns):
-        rows, columns = resolve.annotate(rows, columns, await _users.map())
+        # The query read one table, so any user column is still a UUID.
+        # Resolve it here, on the way to the browser — the SQL is untouched.
+        rows, columns = result.rows, result.columns
+        if resolve.user_columns(columns):
+            rows, columns = resolve.annotate(rows, columns, await _users.map())
 
-    payload.update({
-        "columns": columns,
-        "rows": rows,
-        "count": result.count,
-        "count_label": result.count_label,
-        "returned": len(result.rows),
-        "limit": result.limit,
-        "elapsed_ms": result.elapsed_ms,
-    })
+        block.update({
+            "columns": columns,
+            "rows": rows,
+            "count": result.count,
+            "count_label": result.count_label,
+            "returned": len(result.rows),
+            "limit": result.limit,
+            "elapsed_ms": result.elapsed_ms,
+        })
+
+    failed = [b for b in payload["results"] if b.get("error")]
+    if failed and len(failed) == len(payload["results"]):
+        payload["error"] = failed[0]["error"]
+        payload["error_ref"] = failed[0].get("error_ref", "")
+
+    # Queries that fanned out only because a join would distort the counts are
+    # still one answer. Stitch them back together on the key they share — after
+    # the rows are home, where an outer join is free and cannot skew a count.
+    combined = combine.combine(payload["results"], plans)
+    if combined:
+        payload["combined"] = combined
     return JSONResponse(payload)
 
 

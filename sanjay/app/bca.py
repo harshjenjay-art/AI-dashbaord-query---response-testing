@@ -14,6 +14,7 @@ talk its way past step 4.
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import re
@@ -32,6 +33,8 @@ log = logging.getLogger("sanjay.bca")
 
 MAX_CLARIFICATIONS = 4          # hard stop; never interrogate the user
 MAX_REPAIR_ATTEMPTS = 2         # attempts to fix SQL the verifier rejects
+MAX_MODULES = 4                 # schema blocks in the prompt, not tables per query
+MAX_QUERIES = 4                 # live API calls one confirmed question may fan out to
 
 
 ROUTER_SYSTEM = """You route business questions about a CRM to the modules that can answer them.
@@ -50,7 +53,12 @@ question about sales by state or city needs Account as well as Opportunity,
 because Opportunity's own city/state columns are empty.
 
 Keep it to what the question needs — every extra module costs schema detail
-on every later turn. At most 3.
+on every later turn. At most 4.
+
+You may be run again mid-conversation on the user's answers rather than their
+opening question, because an answer often names a record type the question
+never did ("total leads, converted leads" answering "sales person wise
+performance"). Route the text you are given on its own terms.
 Use the exact module names from the catalogue."""
 
 
@@ -69,7 +77,11 @@ Hard schema rules:
   label. Using a label returns zero rows silently.
 - COUNT(id), never COUNT(*). When the query has a JOIN, qualify it to the
   driving table: COUNT(l.id).
-- No `*` anywhere. Alias every computed column with AS.
+- No `*` anywhere — including MULTIPLICATION. The API scans the select for the
+  `*` character, so `x * 100` is rejected as a wildcard (422). Divide by the
+  reciprocal instead: a percentage is `ROUND(COUNT(a.id) / 0.01 / COUNT(b.id), 2)`,
+  not `COUNT(a.id) * 100 / COUNT(b.id)`.
+- Alias every computed column with AS.
 - Never use: INSERT, UPDATE, DELETE, DROP, ALTER, CREATE, TRUNCATE, UNION,
   INTO, SUBSTRING, HEX. No semicolons, no SQL comments. SELECT only.
 - The API auto-filters the base table's `deleted_at IS NULL` and auto-joins the
@@ -165,6 +177,48 @@ Only after the user has confirmed — parts, never a SELECT statement:
  "join": "",
  "explanation": "one plain-English sentence about what this returns"}
 
+WHEN ONE QUERY CANNOT ANSWER THE QUESTION, send several. Put them in
+`queries`, each with the same parts plus a short `label`, and they are all run
+and shown as separate tables:
+{"action": "generate",
+ "queries": [
+   {"label": "Leads per user",
+    "table": "leads",
+    "select": "leads.assigned_user_id, COUNT(leads.id) AS total_leads",
+    "where": "leads.created_at >= '2026-07-01 00:00:00'",
+    "group_by": "leads.assigned_user_id"},
+   {"label": "Opportunities per user",
+    "table": "opportunities",
+    "select": "opportunities.assigned_user_id, COUNT(opportunities.id) AS won",
+    "where": "opportunities.sales_stage = 'Closed Won'",
+    "group_by": "opportunities.assigned_user_id"}],
+ "explanation": "one sentence covering all of them"}
+
+At most 4 queries, and never more than ONE PER BASE TABLE. Metrics on the same
+table belong in the same query, as extra columns: total and converted leads is
+`COUNT(leads.id) AS total_leads, SUM(CASE WHEN leads.status = 'Converted' THEN
+1 ELSE 0 END) AS converted_leads` in one query, never two queries the user has
+to read side by side. The same holds for won, lost and win % on opportunities.
+
+Use `queries` when the metrics belong to different record types and joining
+them would distort the counts — "leads and opportunities per
+sales person" is the standard case: one lead can have several opportunities,
+and most opportunities have no lead, so a join would both multiply the lead
+rows and drop opportunities. Two grouped queries on the same
+`assigned_user_id` are the correct answer, not a limitation. Never say the
+endpoint permits only one table — it joins fine; this is about arithmetic.
+Use a single query whenever one honestly suffices.
+
+GROUP THE FAN-OUT ON THE SAME KEY whenever the question asks for one view of
+something — "user wise", "product wise", "month wise". Queries that share a
+group key are merged after they run into ONE table, one row per key, carrying
+every query's columns. So group all of them by `assigned_user_id` for a
+user-wise question, and say so in the summary: the user is promised a single
+table, not one per record type. Give the key the SAME alias in every query of
+the fan-out — `accounts.id AS account_id` in both, never `account_id` in one
+and `customer_id` in the other, or they cannot be lined up. Different keys are fine when the question
+genuinely asks for different views; they simply stay separate tables.
+
 Choose `summarize` when you have enough to proceed. Do not ask a question you
 could answer from the schema."""
 
@@ -184,6 +238,8 @@ class QueryPlan:
     group_by: str = ""
     sort: str = ""
     order_by: str = "DESC"
+    # Shown above this query's table when a question fans out to several.
+    label: str = ""
     # Optional join, e.g. "JOIN users AS u ON u.id = leads.assigned_user_id".
     # The endpoint has no FROM parameter, so a join rides at the end of
     # `select`; keeping it a separate field means the verifier and the UI can
@@ -266,6 +322,7 @@ class QueryPlan:
         select = text("select")
         if not table or not select:
             raise LLMError("The model did not supply a table and column list.")
+        label = text("label")
 
         order = text("order_by").upper()
         return cls(
@@ -277,7 +334,27 @@ class QueryPlan:
             sort=text("sort"),
             order_by=order if order in ("ASC", "DESC") else "DESC",
             join=text("join"),
+            label=label,
         )
+
+
+def plans_from_reply(reply: dict) -> list:
+    """One plan, or the several a `queries` array asks for.
+
+    A question whose metrics live on different record types needs more than
+    one query — leads and opportunities per sales person cannot be joined
+    without multiplying the lead rows and dropping opportunities that have no
+    lead. The model used to promise two queries in its summary and then have
+    only the first one run, which delivered half an answer silently.
+    """
+    queries = reply.get("queries")
+    if not isinstance(queries, list) or not queries:
+        return [QueryPlan.from_reply(reply)]
+    if len(queries) > MAX_QUERIES:
+        raise LLMError(
+            f"That needs {len(queries)} separate queries; I run at most "
+            f"{MAX_QUERIES} for one question. Ask for it in two parts.")
+    return [QueryPlan.from_reply(q) for q in queries if isinstance(q, dict)]
 
 
 @dataclass
@@ -301,6 +378,9 @@ class Conversation:
     confirmed: bool = False
     summary: dict = field(default_factory=dict)
     schema_block: str = ""
+    # How many user turns the module router has already seen, so a later
+    # answer naming a new record type re-routes exactly once.
+    routed_on: int = 0
 
     def add(self, role: str, content: str) -> None:
         self.turns.append(Turn(role, content))
@@ -385,9 +465,45 @@ class Planner:
             raise LLMError("I could not match that question to any CRM module. "
                            "Try naming the record type — leads, opportunities, "
                            "contracts, accounts.")
-        # Only one table is ever queried, so extra modules are schema the
-        # query can never use — pure prompt cost on every planner turn.
-        return picked[:3]
+        # Each module's schema block is the most expensive thing in the prompt,
+        # so the router's tail is trimmed. Joins mean several modules CAN be
+        # used in one query — the cap is prompt cost, not a query limit.
+        return picked[:MAX_MODULES]
+
+    async def widen_modules(self, convo: Conversation) -> None:
+        """Re-route once the user's answers have named a record type the
+        opening question did not.
+
+        "Sales person wise performance" routes to Opportunity alone; the
+        clarification answer "total leads, converted leads, opportunities won"
+        is the first mention of leads. Routing only on the opening question
+        left Lead out of the schema block for the rest of the session, and the
+        model then told the user — correctly, given what it could see — that it
+        had no leads table and asked them for the field names.
+
+        Widening rewrites the schema block, which costs the session its cached
+        prompt prefix. That is the right trade against answering half the
+        question.
+        """
+        answers = [t.content for t in convo.turns if t.role == "user"]
+        if len(answers) <= convo.routed_on:
+            return
+        convo.routed_on = len(answers)
+        if len(convo.modules) >= MAX_MODULES:
+            return
+
+        try:
+            picked = await self.pick_modules("\n".join(answers))
+        except LLMError:
+            return                     # routing is an enhancement here, not a gate
+
+        fresh = [m for m in picked if m not in convo.modules]
+        if not fresh:
+            return
+        convo.modules = (convo.modules + fresh)[:MAX_MODULES]
+        convo.schema_block = grounding.describe(self.idx, convo.modules)
+        log.info("modules widened to %s after the user's answers",
+                 ", ".join(convo.modules))
 
     # ---- stage 2: clarify, summarise, generate ---------------------------
 
@@ -396,6 +512,9 @@ class Planner:
         if not convo.modules:
             convo.modules = await self.pick_modules(convo.question)
             convo.schema_block = grounding.describe(self.idx, convo.modules)
+            convo.routed_on = len([t for t in convo.turns if t.role == "user"])
+        else:
+            await self.widen_modules(convo)
 
         system = (f"{PLANNER_SYSTEM}\n\n"
                   f"{_today_block()}\n\n"
@@ -490,31 +609,36 @@ class Planner:
             if str(reply.get("action")).lower() != "generate":
                 return reply           # model asked something instead
 
-            plan = QueryPlan.from_reply(reply)
-            plan.select = sanitize(plan.select)     # COUNT(*) -> COUNT(id), no ';'
-            display = plan.display_sql()
-
-            findings = verify(display, self.idx)
-            errors = [f for f in findings if f.level == "ERROR"]
-            errors += _endpoint_errors(plan, self.idx)
-            warnings = [f for f in findings if f.level == "WARN"]
+            plans = plans_from_reply(reply)
+            errors, warnings = [], []
+            for plan in plans:
+                plan.select = sanitize(plan.select)  # COUNT(*)/`*`, no ';'
+                display = plan.display_sql()
+                # Every query is verified. One bad query in a fan-out sends
+                # the whole set back for repair rather than firing the good
+                # ones and quietly dropping the rest.
+                found = verify(display, self.idx) + _endpoint_errors(plan, self.idx)
+                tag = f"[{plan.label}] " if plan.label and len(plans) > 1 else ""
+                errors += [_tagged(f, tag) for f in found if f.level == "ERROR"]
+                warnings += [f"{tag}{f.message}" for f in found
+                             if f.level == "WARN"]
 
             if not errors:
                 return {
                     "action": "generate",
-                    "plan": plan,
-                    "sql": display,
+                    "plans": plans,
                     "explanation": reply.get("explanation", ""),
-                    "warnings": [f.message for f in warnings],
+                    "warnings": warnings,
                     "repairs": attempt,
                 }
 
             if attempt == MAX_REPAIR_ATTEMPTS:
                 break
 
-            convo.add("assistant", json.dumps({"action": "generate",
-                                               "table": plan.table,
-                                               "select": plan.select}))
+            convo.add("assistant", json.dumps(
+                {"action": "generate",
+                 "queries": [{"label": p.label, "table": p.table,
+                              "select": p.select} for p in plans]}))
             convo.add("user", _repair_prompt(errors))
 
         # Attach what was actually rejected, so the error log records the
@@ -523,7 +647,7 @@ class Planner:
         failure = LLMError(
             "I could not produce a query that passes schema verification. "
             "The question may need a field that does not exist in the CRM.")
-        failure.last_sql = display
+        failure.last_sql = "\n\n".join(p.display_sql() for p in plans)
         failure.findings = [f"{f.code}: {f.message}" for f in errors]
         raise failure
 
@@ -663,6 +787,13 @@ def _today_block() -> str:
         f"  this quarter   = {year}-{q_start:02d}-01 to now\n"
         f"  last 30 days   = created_at >= NOW() - INTERVAL 30 DAY"
     )
+
+
+def _tagged(finding, tag: str):
+    """The same finding, prefixed with which query in a fan-out it came from."""
+    if not tag:
+        return finding
+    return dataclasses.replace(finding, message=f"{tag}{finding.message}")
 
 
 def _repair_prompt(errors: list) -> str:

@@ -85,6 +85,11 @@ def _name_column(col: str) -> str:
     return f"{base}_name"
 
 
+# Public alias: `combine` needs the same id -> name mapping to know what a
+# GROUP BY column will be called by the time it reaches the browser.
+name_column = _name_column
+
+
 def annotate(rows: list, columns: list, names: dict) -> tuple:
     """Replace each user-id column with the person's name.
 

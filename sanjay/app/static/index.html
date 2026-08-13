@@ -157,7 +157,7 @@ async function loadStatus() {
 function render(res) {
   if (res.session_id) sessionId = res.session_id;
 
-  if (res.action === 'error' || (res.error && !res.sql)) {
+  if (res.action === 'error' || (res.error && !res.results)) {
     return card(`<span class="tag err">Problem</span>
       <div class="err">${esc(res.error)}</div>${logHint(res)}`);
   }
@@ -206,53 +206,95 @@ function render(res) {
   }
 
   if (res.action === 'result') {
-    const payload = res.api_payload ? JSON.stringify(res.api_payload, null, 2) : '';
+    // A question can fan out to several queries — one per record type whose
+    // metrics cannot be joined without distorting the counts. Each gets its
+    // own SQL pane and table; a single query is just the one-block case.
+    const blocks = res.results || [];
     let html = `<span class="tag">Generated SQL</span>`;
     if (res.explanation) html += `<p class="q">${esc(res.explanation)}</p>`;
-    html += `<div class="sqlhead"><span class="muted">verified against the schema
-      ${res.repairs ? `· ${res.repairs} auto-repair(s)` : ''}</span>
-      <span class="tabs">
-        <button class="tab on" data-t="sql">Readable SQL</button>
-        <button class="tab" data-t="api">Sent to API</button>
-        <button class="ghost copy">Copy</button>
-      </span></div>
-      <pre class="pane" data-p="sql">${esc(res.sql)}</pre>`;
+    // Whole-request failure (no credentials, say) — a per-query failure lands
+    // in its own block instead.
+    if (res.error && !blocks.some(b => b.error))
+      html += `<div class="err" style="margin-top:10px">${esc(res.error)}</div>${logHint(res)}`;
+    if (blocks.length > 1)
+      html += `<p class="muted">${blocks.length} queries — the metrics live on
+        different record types, so joining them would distort the counts.</p>`;
 
-    if (payload) {
-      html += `<div class="pane" data-p="api" hidden>
-        <div class="muted" style="margin-bottom:6px">${esc(res.api_endpoint || 'POST /api/v2/custom-query')}
-          — the endpoint takes no <code>SELECT</code> keyword and has no
-          <code>group_by</code> parameter, so GROUP BY rides inside
-          <code>query</code>.</div>
-        <pre>${esc(payload)}</pre></div>`;
+    // The combined table IS the answer when there is one; the per-query
+    // tables below it are the workings.
+    const c = res.combined;
+    if (c) {
+      html += `<h3 style="margin:16px 0 6px">All of it, one row per ${esc(c.key.join(' + '))}</h3>
+        <div class="sqlhead">
+          <span class="count">${c.rows.length.toLocaleString()} ${esc(c.key.join(' + '))}</span>
+          <span class="muted">merged after the queries ran, on ${esc(c.key.join(' + '))}
+            — a blank cell means no matching record in that query, not zero</span>
+        </div>`;
+      if (c.truncated?.length)
+        html += `<div class="err" style="margin-bottom:8px">Partial merge —
+          ${esc(c.truncated.join(' and '))} returned more rows than the limit,
+          so a blank cell there may mean "outside the top ${c.rows.length}"
+          rather than "no record". Narrow the question to be sure.</div>`;
+      html += table(c.columns, c.rows);
+      html += `<h3 style="margin:22px 0 6px">The queries behind it</h3>`;
     }
+
+    blocks.forEach((b, i) => {
+      const payload = b.api_payload ? JSON.stringify(b.api_payload, null, 2) : '';
+      if (b.label) html += `<h3 style="margin:18px 0 6px">${esc(b.label)}</h3>`;
+      html += `<div class="sqlhead" data-q="${i}">
+        <span class="muted">verified against the schema
+          ${(i === 0 && res.repairs) ? `· ${res.repairs} auto-repair(s)` : ''}</span>
+        <span class="tabs">
+          <button class="tab on" data-t="sql">Readable SQL</button>
+          <button class="tab" data-t="api">Sent to API</button>
+          <button class="ghost copy">Copy</button>
+        </span></div>
+        <pre class="pane" data-q="${i}" data-p="sql">${esc(b.sql)}</pre>`;
+
+      if (payload) {
+        html += `<div class="pane" data-q="${i}" data-p="api" hidden>
+          <div class="muted" style="margin-bottom:6px">${esc(res.api_endpoint || 'POST /api/v2/custom-query')}
+            — the endpoint takes no <code>SELECT</code> keyword and has no
+            <code>group_by</code> parameter, so GROUP BY rides inside
+            <code>query</code>.</div>
+          <pre>${esc(payload)}</pre></div>`;
+      }
+
+      if (b.error) {
+        html += `<div style="margin-top:14px"><span class="tag err">Did not run</span>
+          <div class="err">${esc(b.error)}</div>${logHint(b)}</div>`;
+      } else if (b.rows) {
+        html += `<div class="sqlhead" style="margin-top:18px">
+          <span class="count">${Number(b.count).toLocaleString()} ${esc(b.count_label || 'records')}</span>
+          <span class="muted">showing ${b.returned} · ${b.elapsed_ms} ms</span></div>`;
+        html += b.rows.length ? table(b.columns, b.rows)
+                              : `<div class="muted">The query ran and matched no rows.</div>`;
+      }
+    });
 
     if (res.warnings?.length)
       html += `<ul style="margin-top:10px">${res.warnings.map(w =>
         `<li>${esc(w)}</li>`).join('')}</ul>`;
 
-    if (res.error) {
-      html += `<div style="margin-top:14px"><span class="tag err">Did not run</span>
-        <div class="err">${esc(res.error)}</div>${logHint(res)}</div>`;
-    } else if (res.rows) {
-      html += `<div class="sqlhead" style="margin-top:18px">
-        <span class="count">${Number(res.count).toLocaleString()} ${esc(res.count_label || 'records')}</span>
-        <span class="muted">showing ${res.returned} · ${res.elapsed_ms} ms</span></div>`;
-      html += res.rows.length ? table(res.columns, res.rows)
-                              : `<div class="muted">The query ran and matched no rows.</div>`;
-    }
     const el = card(html);
-    let shown = 'sql';
-    el.querySelectorAll('.tab').forEach(b => b.onclick = () => {
-      shown = b.dataset.t;
-      el.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
-      el.querySelectorAll('.pane').forEach(p => p.hidden = p.dataset.p !== shown);
+    const shown = blocks.map(() => 'sql');       // each block tabs on its own
+    el.querySelectorAll('.sqlhead[data-q] .tab').forEach(b => b.onclick = () => {
+      const i = b.closest('.sqlhead').dataset.q;
+      shown[i] = b.dataset.t;
+      b.closest('.tabs').querySelectorAll('.tab')
+        .forEach(x => x.classList.toggle('on', x === b));
+      el.querySelectorAll(`.pane[data-q="${i}"]`)
+        .forEach(p => p.hidden = p.dataset.p !== shown[i]);
     });
-    el.querySelector('.copy').onclick = e => {
-      navigator.clipboard.writeText(shown === 'api' ? payload : res.sql);
+    el.querySelectorAll('.copy').forEach(btn => btn.onclick = e => {
+      const i = btn.closest('.sqlhead').dataset.q;
+      const b = blocks[i];
+      navigator.clipboard.writeText(shown[i] === 'api'
+        ? JSON.stringify(b.api_payload, null, 2) : b.sql);
       e.target.textContent = 'Copied';
       setTimeout(() => e.target.textContent = 'Copy', 1200);
-    };
+    });
     return el;
   }
 

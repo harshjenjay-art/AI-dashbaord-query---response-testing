@@ -260,11 +260,20 @@ def _check_api_guardrails(sql: str, out: list):
                 f"contains blocked keyword `{kw}` — the API rejects it (422).",
                 "split into separate calls and merge client-side."
                 if kw == "union" else "rewrite without it."))
+    # The API scans the select for the `*` character, so multiplication 422s
+    # with the same "cannot contain wildcard" message as a real wildcard.
     if re.search(r"SELECT\s+\*|COUNT\s*\(\s*\*\s*\)", sql, re.I):
         out.append(Finding(
             "ERROR", "star-not-allowed",
-            "uses `*` — the API rejects it.",
+            "uses `*` as a wildcard — the API rejects it.",
             "use COUNT(id), qualified to the driving table when joined."))
+    elif "*" in sql:
+        out.append(Finding(
+            "ERROR", "star-not-allowed",
+            "multiplies with `*` — the API's wildcard guard is a plain "
+            "character scan, so it rejects arithmetic `*` too (422).",
+            "divide by the reciprocal instead: `x * 100` -> `x / 0.01`. "
+            "Two columns multiplied cannot be rewritten — drop the term."))
 
     used = {m.group(1).lower() for m in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", sql)}
     exotic = sorted(used - DOCUMENTED_FUNCTIONS - SQL_KEYWORDS - {"if", "min", "max"})
