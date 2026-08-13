@@ -138,7 +138,8 @@ async function loadStatus() {
   try {
     const s = await fetch('/api/status').then(r => r.json());
     let t = `schema <b>${s.modules}</b> modules · <b>${s.fields}</b> fields`
-          + ` · model <b>${esc(s.model)}</b> · crm <b>${esc(s.crm)}</b>`;
+          + ` · model <b>${esc(s.model)}</b> via <b>${esc(s.provider)}</b>`
+          + ` · crm <b>${esc(s.crm)}</b>`;
     if (!s.ready) t += ` · <span style="color:#8c3b2e">missing: ${esc(s.missing.join(', '))}</span>`;
     $('#status').innerHTML = t;
   } catch { $('#status').textContent = 'backend not reachable'; }

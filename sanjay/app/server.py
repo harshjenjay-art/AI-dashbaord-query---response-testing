@@ -103,7 +103,8 @@ async def status() -> dict:
         "missing": settings.missing(),
         "modules": len(_index.modules) if _index else 0,
         "fields": sum(len(m.fields) for m in _index.modules.values()) if _index else 0,
-        "model": settings.llm_model,
+        "model": settings.active_model,
+        "provider": settings.llm_provider,
         "crm": settings.crm_base_url or "(not set)",
     }
 
