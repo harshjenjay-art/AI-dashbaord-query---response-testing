@@ -55,8 +55,15 @@ SQL_KEYWORDS = {
     "microsecond", "default", "binary", "collate",
 }
 
+# Words that can follow a table name but are never an alias. Without this the
+# alias group swallowed the NEXT keyword — `FROM leads JOIN accounts` matched
+# as table=leads alias=JOIN, consuming the JOIN so the second table was never
+# registered at all. Every joined query was silently verified as single-table.
+_NOT_AN_ALIAS = (r"(?:ON|JOIN|LEFT|RIGHT|INNER|CROSS|OUTER|FULL|NATURAL|USING|"
+                 r"WHERE|GROUP|ORDER|LIMIT|OFFSET|HAVING|AND|OR|SET|UNION)")
 TABLE_RE = re.compile(
-    r"\b(?:FROM|JOIN)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:AS\s+)?([A-Za-z_][A-Za-z0-9_]*)?",
+    rf"\b(?:FROM|JOIN)\s+([A-Za-z_][A-Za-z0-9_]*)"
+    rf"(?:\s+(?:AS\s+)?(?!{_NOT_AN_ALIAS}\b)([A-Za-z_][A-Za-z0-9_]*))?",
     re.I)
 QUALIFIED_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)\b")
 ALIAS_DEF_RE = re.compile(r"\bAS\s+([A-Za-z_][A-Za-z0-9_]*)", re.I)
@@ -162,6 +169,40 @@ def _check_field(table: str, name: str, idx: si.SchemaIndex,
             f"`{shown_as}` exists but has 0 records in any window — it will "
             f"return empty/NULL for every row.",
             "this fails silently; confirm the data lives on another module."))
+
+
+def _check_unqualified_multi(name: str, tables: set, idx: si.SchemaIndex,
+                             out: list, seen: set):
+    """An unqualified column in a joined query.
+
+    With one table an unqualified name is unambiguous. Across a join it is
+    not, and MySQL rejects it — so this used to be skipped entirely, meaning
+    every unqualified column in all 31 join queries went unchecked. Resolve it
+    against each table and say which of the three cases it is.
+    """
+    key = ("<multi>", name)
+    if key in seen or name.lower() in si.SYSTEM_COLUMNS:
+        return
+    seen.add(key)
+
+    owners = [t for t in sorted(tables)
+              if idx.table_kind(t) == "module" and idx.get_field(t, name)]
+
+    if len(owners) == 1:
+        _check_field(owners[0], name, idx, name, out, set())
+    elif len(owners) > 1:
+        out.append(Finding(
+            "ERROR", "ambiguous-column",
+            f"`{name}` is unqualified but exists on {', '.join(owners)}.",
+            f"qualify it — MySQL rejects an ambiguous column outright."))
+    elif not any(idx.table_kind(t) == "pivot" for t in tables):
+        # No pivot in the query to hide an unexported FK column, so a name
+        # nothing owns is a genuine typo rather than a join key.
+        out.append(Finding(
+            "ERROR", "unknown-field",
+            f"`{name}` is unqualified and exists on none of "
+            f"{', '.join(sorted(tables))}.",
+            "check the spelling, or qualify it with the right table."))
 
 
 def _check_enums(sql: str, tmap: dict, idx: si.SchemaIndex, out: list,
@@ -318,8 +359,7 @@ def verify(sql: str, idx: si.SchemaIndex | None = None) -> list:
     # query look ambiguous, or every unqualified check silently stops running.
     explicit = {t.lower() for t, _alias in refs}
     base_table = next(iter(explicit)) if len(explicit) == 1 else ""
-    if base_table:
-        table = base_table
+    if base_table or len(explicit) > 1:
         for m in IDENT_RE.finditer(clean):
             tok = m.group(1)
             low = tok.lower()
@@ -328,7 +368,10 @@ def verify(sql: str, idx: si.SchemaIndex | None = None) -> list:
                     or clean[max(0, m.start() - 1)] == "."
                     or after == "."):     # it's a qualifier, not a column
                 continue
-            _check_field(table, tok, idx, tok, out, seen)
+            if base_table:
+                _check_field(base_table, tok, idx, tok, out, seen)
+            else:
+                _check_unqualified_multi(tok, explicit, idx, out, seen)
 
     # enum checks need the real literals, so they run on the original text
     _check_enums(sql, tmap, idx, out, base_table)

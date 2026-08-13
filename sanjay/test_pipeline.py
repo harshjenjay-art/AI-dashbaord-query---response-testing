@@ -199,10 +199,18 @@ async def main() -> None:
           not codes({**silent, "group_by": "leads.lead_source"}))
     check("aggregate-only needs no group_by",
           not codes({"table": "leads", "select": "COUNT(leads.id) AS n"}))
-    check("cross-module join is blocked",
-          "join-not-supported" in codes(
+    check("a column from an unjoined table is caught",
+          "table-not-joined" in codes(
               {"table": "opportunities",
                "select": "opportunities.id, accounts.name"}))
+    check("the same query passes once the join is declared",
+          not codes({"table": "opportunities",
+                     "select": "opportunities.id, accounts.name",
+                     "join": "JOIN accounts AS a ON a.id = opportunities.id"}))
+    check("joining ON a pivot-homed field is rejected",
+          "join-on-pivot-field" in codes(
+              {"table": "opportunities", "select": "opportunities.id, accounts.name",
+               "join": "JOIN accounts AS a ON opportunities.account_id = a.id"}))
     check("HAVING is blocked",
           "unsupported-clause" in codes(
               {"table": "leads", "select": "COUNT(leads.id) AS n",

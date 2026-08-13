@@ -67,7 +67,11 @@ DIRECT_RELATE_FIELDS = {
 }
 # (module, field) pairs confirmed as plain relate despite not being audit fields.
 DIRECT_RELATE_EXCEPTIONS = {
-    ("Lead", "account_id"),
+    # ("Lead", "account_id") was here and was WRONG. MySQL: "Unknown column
+    # 'leads.account_id' in 'on clause'" — there is no such column. The live
+    # API shows FOUR parallel Account->Lead pivots (account_lead, _1, _2, _3),
+    # so forcing it to `main` also hid that ambiguity: pivot_candidates came
+    # back 0 and the verifier had nothing to warn about. Removed 13 Aug 2026.
     # Verified against the metadata 13 Aug 2026: event_members points at
     # event_management through a plain relate column, with no pivot in
     # between. Without this the classifier reads the `_id` suffix and the

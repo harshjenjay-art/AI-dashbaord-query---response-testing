@@ -39,17 +39,15 @@ ROUTER_SYSTEM = """You route business questions about a CRM to the modules that 
 You will be given a catalogue of modules. Reply with JSON only:
 {"modules": ["Lead", "Opportunity"], "reasoning": "one short sentence"}
 
-The query engine reads ONE table per query and cannot join. So the module you
-pick has to hold both the number being measured and the field the question
-slices or filters by. A module that only names the subject is not enough.
+Pick the module that owns the metric — the number being measured. Sales,
+revenue, deal value and won business live on Opportunity, including when the
+question names a product, because Opportunity carries its own product and
+amount fields.
 
-Pick the module that owns the metric. Sales, revenue, deal value and won
-business live on Opportunity — including when the question names a product,
-because Opportunity carries its own product and amount fields. Do not add a
-module as a join partner; there is no join to serve it.
-
-Name more than one module only when the question covers genuinely separate
-populations and each could be answered on its own. Prefer one. At most 3.
+The engine CAN join a second table, so name one as well when the question
+genuinely needs a field the metric's module does not hold (a person's name,
+an account's city). Keep it to what the question needs: every extra module
+costs schema detail on every later turn. Prefer one. At most 3.
 Use the exact module names from the catalogue."""
 
 
@@ -80,7 +78,8 @@ Hard schema rules:
 The CRM runs queries through a restricted endpoint. You do NOT write a SELECT
 statement. You supply the parts below and the app assembles them:
 
-  table      one table only, e.g. "leads"
+  table      the base table, e.g. "leads"
+  join       optional, e.g. "JOIN users AS u ON u.id = leads.assigned_user_id"
   select     a plain column list — NO `SELECT` keyword, NO `*`
              e.g. "leads.lead_source, COUNT(leads.id) AS total_leads"
   where      conditions WITHOUT the word WHERE. Omit if none.
@@ -89,10 +88,20 @@ statement. You supply the parts below and the app assembles them:
   order_by   "ASC" or "DESC".
 
 Hard limits of this endpoint — a query that breaks one of these fails:
-- ONE table per query, plus its `_cstm` companion, which is joined for you.
-  You CANNOT join two modules. If a question needs data from two modules,
-  say so at rung A instead of trying — a pivot join is not possible here.
-- A user id is NOT one of those cases. Group by and select `assigned_user_id`
+- You may join ONE other table when the question needs a field the base table
+  does not have. Put it in `join`, never in `select`:
+    "join": "JOIN users AS u ON u.id = leads.assigned_user_id"
+  Rules for a join:
+    * the ON column on the base side must be a REAL column (the schema block
+      shows it on the module table). A field the schema calls a PIVOT
+      relationship is not a column and MySQL rejects it in ON.
+    * qualify every column in a joined query — an unqualified name that
+      exists on both tables is rejected as ambiguous.
+    * add `AND <joined>.deleted_at IS NULL` yourself; only the base table gets
+      it automatically.
+  If the only route between two modules is a pivot, join the pivot table
+  itself. If even that will not work, say so at rung A rather than guessing.
+- A user id does NOT need a join. Group by and select `assigned_user_id`
   (or any `*_user_id`) exactly as you would any other column: the backend
   looks the ids up against the user list after the rows come back and shows
   the person's name beside each one. So "sales by user", "leads per owner"
@@ -135,6 +144,7 @@ Only after the user has confirmed — parts, never a SELECT statement:
  "group_by": "leads.lead_source",
  "sort": "total_leads",
  "order_by": "DESC",
+ "join": "",
  "explanation": "one plain-English sentence about what this returns"}
 
 Choose `summarize` when you have enough to proceed. Do not ask a question you
@@ -156,6 +166,17 @@ class QueryPlan:
     group_by: str = ""
     sort: str = ""
     order_by: str = "DESC"
+    # Optional join, e.g. "JOIN users AS u ON u.id = leads.assigned_user_id".
+    # The endpoint has no FROM parameter, so a join rides at the end of
+    # `select`; keeping it a separate field means the verifier and the UI can
+    # each render it properly instead of parsing it back out.
+    join: str = ""
+
+    def select_param(self) -> str:
+        """The `select` value to send: columns, plus FROM/JOIN when joining."""
+        if not self.join:
+            return self.select
+        return f"{self.select} FROM {self.table} {self.join}".strip()
 
     @property
     def grouped(self) -> bool:
@@ -171,6 +192,8 @@ class QueryPlan:
     def display_sql(self) -> str:
         """Readable SQL for the user and for the verifier. Never sent as-is."""
         parts = [f"SELECT {self.select}", f"FROM {self.table}"]
+        if self.join:
+            parts.append(self.join)
         if self.where:
             parts.append(f"WHERE {self.where}")
         if self.group_by:
@@ -185,7 +208,7 @@ class QueryPlan:
         Mirrors what `SangamCRMClient.custom_query` assembles, so the UI can
         show the user the real request rather than a reconstruction of it.
         """
-        rest: dict = {"select": self.select}
+        rest: dict = {"select": self.select_param()}
         query = self.query_param()
         if query:
             rest["query"] = query
@@ -215,6 +238,7 @@ class QueryPlan:
             group_by=re.sub(r"^\s*GROUP\s+BY\s+", "", text("group_by"), flags=re.I),
             sort=text("sort"),
             order_by=order if order in ("ASC", "DESC") else "DESC",
+            join=text("join"),
         )
 
 
@@ -484,19 +508,37 @@ def _endpoint_errors(plan: QueryPlan, idx) -> list:
                 "the endpoint would return one row of wrong numbers without "
                 "erroring — set group_by, or select only the aggregate."))
 
-    # One table only: the endpoint cannot join.
+    # Joins ARE supported (verified 13 Aug 2026) — but only when declared, so
+    # the verifier can resolve the second table's fields. A column belonging to
+    # a table nobody joined is the failure the API reports as "Unknown column".
     tables = {t.lower() for t in COLUMN_REF.findall(
         " ".join([plan.select, plan.where, plan.group_by]))}
     base = plan.table.lower()
-    extra = {t for t in tables
-             if t != base and t != f"{base}_cstm" and idx.table_exists(t)}
-    if extra:
+    joined = {t.lower() for t in re.findall(r"\bJOIN\s+(\w+)", plan.join, re.I)}
+    stray = {t for t in tables
+             if t != base and t != f"{base}_cstm" and t not in joined
+             and idx.table_exists(t)}
+    if stray:
         out.append(Finding(
-            "ERROR", "join-not-supported",
-            f"the query references {', '.join(sorted(extra))} as well as "
-            f"{plan.table}.",
-            "this endpoint cannot join two modules — answer from one table, "
-            "or tell the user the question needs a join it cannot do."))
+            "ERROR", "table-not-joined",
+            f"the query uses columns from {', '.join(sorted(stray))} but only "
+            f"{plan.table} is in the query.",
+            f"add a join, e.g. \"join\": \"JOIN {sorted(stray)[0]} AS x ON "
+            f"x.id = {plan.table}.<fk>\" — the API does not resolve "
+            f"relationships for you."))
+
+    # The ON column has to be a real column. A pivot-homed field is a
+    # relationship, not a column, and MySQL rejects it in an ON clause.
+    for qual, col in re.findall(r"\bON\s+(?:(\w+)\.)?(\w+)\s*=\s*(?:\w+\.)?\w+",
+                                plan.join, re.I):
+        table = plan.table if not qual or qual.lower() == base else qual
+        f = idx.get_field(table, col) if idx.table_exists(table) else None
+        if f is not None and f.home == si.FieldHome.PIVOT:
+            out.append(Finding(
+                "ERROR", "join-on-pivot-field",
+                f"`{table}.{col}` is a pivot relationship, not a column — "
+                f"MySQL rejects it in an ON clause.",
+                f"join through the pivot `{f.pivot}` instead."))
 
     for bad, why in (("HAVING", "HAVING returns a gateway error"),
                      ("ORDER BY", "ORDER BY inside the conditions is a 500 — "
