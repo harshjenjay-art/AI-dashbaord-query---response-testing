@@ -272,14 +272,22 @@ class Planner:
                   f"# Verified schema — the only tables and fields that exist\n"
                   f"{convo.schema_block}")
 
+        # The system prompt is held byte-identical for the whole session. It
+        # carries the schema block, which is the most expensive thing we send,
+        # and caching is a prefix match — editing it mid-conversation throws
+        # away the cached copy on the later turns. So anything that varies by
+        # turn rides at the END of the message list, after the cached prefix.
+        messages = convo.as_messages()
         if convo.confirmed:
-            system += ("\n\n# The user has CONFIRMED the summary. "
-                       "Reply with action 'generate' and nothing else.")
+            messages = messages + [{"role": "user", "content":
+                "The summary is confirmed. Reply with action 'generate' and "
+                "nothing else."}]
         elif convo.clarifications >= MAX_CLARIFICATIONS:
-            system += ("\n\n# You have asked enough questions. Reply with "
-                       "action 'summarize', stating any assumption you made.")
+            messages = messages + [{"role": "user", "content":
+                "You have asked enough questions. Reply with action "
+                "'summarize', stating any assumption you made."}]
 
-        reply = await self.llm.complete_json(system, convo.as_messages())
+        reply = await self.llm.complete_json(system, messages)
         return self._police(reply, convo)
 
     def _police(self, reply: dict, convo: Conversation) -> dict:
