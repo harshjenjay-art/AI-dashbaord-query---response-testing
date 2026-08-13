@@ -265,6 +265,42 @@ def _rows(ws, width):
         yield (list(row) + [None] * width)[:width]
 
 
+API_EXPORT = os.path.join(HERE, "api_export.json")
+
+
+def _load_relationships_api(path: str, field_rels: dict):
+    """Relationships and tables straight from the CRM, via schema_fetch.py.
+
+    The workbook is a hand-made export and drifts; get-relationships is live.
+    `field_rels` still comes from the workbook — the API has no equivalent of
+    the Field Relationships sheet — but _classify no longer depends on that
+    sheet being complete (see the FK-name fallback there).
+    """
+    with open(path) as fh:
+        export = json.load(fh)
+
+    tables = {t.lower(): m for m, t in (export.get("tables") or {}).items()}
+
+    rels = []
+    for r in export.get("relationships") or []:
+        parent, related = r.get("parent_module"), r.get("related_module")
+        if not parent or not related:
+            continue
+        rels.append(Relationship(
+            parent_module=str(parent).strip(),
+            parent_table=str((export.get("tables") or {}).get(parent, "")).lower(),
+            related_module=str(related).strip(),
+            related_table=str((export.get("tables") or {}).get(related, "")).lower(),
+            pivot=str(r.get("relation_config") or "").strip().lower(),
+            relationship_table=str(r.get("relation_config") or "").strip().lower(),
+            parent_fk=str(r.get("parent_id_name") or "").strip(),
+            related_fk=str(r.get("related_id_name") or "").strip(),
+            rel_type=str(r.get("relationship_type") or "").strip(),
+            is_custom=bool(r.get("is_custom")),
+        ))
+    return tables, rels, field_rels
+
+
 def _load_relationships(path: str):
     import openpyxl
 
@@ -321,6 +357,28 @@ def _classify(module_name: str, back_name: str, field_rels: dict,
 
     fr = field_rels.get((module_name, back_name))
     if not fr or fr["field_type"] != "relate":
+        # The Field Relationships sheet is not complete. It lists Lead's
+        # account_id_1/_2/_3 but not plain `account_id`, so this returned MAIN
+        # and the verifier let `leads.account_id` through — a column MySQL says
+        # does not exist. The relationship data DOES know the field: the
+        # account_lead pivots carry parent_fk `account_id`. So when the sheet
+        # has nothing, match the field name against pivot FK names instead.
+        by_fk = [r for r in rels if r.pivot and
+                 ((r.parent_fk == back_name and r.related_module == module_name)
+                  or (r.related_fk == back_name and r.parent_module == module_name))]
+        if by_fk:
+            listed = [{"pivot": r.pivot, "parent_fk": r.parent_fk,
+                       "related_fk": r.related_fk, "rel_type": r.rel_type}
+                      for r in by_fk]
+            target = (by_fk[0].parent_module if by_fk[0].related_module == module_name
+                      else by_fk[0].related_module)
+            extras = {"pivot_candidates": listed, "target_module": target}
+            if len(listed) == 1:
+                extras.update(pivot=listed[0]["pivot"],
+                              pivot_parent_fk=listed[0]["parent_fk"],
+                              pivot_related_fk=listed[0]["related_fk"])
+            return (FieldHome.PIVOT,
+                    listed[0]["pivot"] if len(listed) == 1 else "", extras)
         return FieldHome.MAIN, module_table, {}
 
     if (back_name in DIRECT_RELATE_FIELDS
@@ -357,6 +415,14 @@ def _classify(module_name: str, back_name: str, field_rels: dict,
 def build(json_export: str = JSON_EXPORT,
           relationships_xlsx: str = RELATIONSHIPS_XLSX) -> SchemaIndex:
     tables, rels, field_rels = _load_relationships(relationships_xlsx)
+    # Prefer the live relationships when a fetch has been run. The workbook
+    # still supplies field_rels; only tables + pivots are taken from the API.
+    if os.path.exists(API_EXPORT):
+        try:
+            tables, rels, field_rels = _load_relationships_api(API_EXPORT, field_rels)
+            print(f"  relationships: api_export.json ({len(rels)} live)")
+        except Exception as exc:                       # noqa: BLE001
+            print(f"  relationships: api_export.json unusable ({exc}); using workbook")
 
     with open(json_export) as fh:
         export = json.load(fh)
