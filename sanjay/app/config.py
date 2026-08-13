@@ -54,8 +54,13 @@ class Settings:
     # ---- claude-code transport -----------------------------------------
     claude_cli: str = os.environ.get("CLAUDE_CLI", "claude")
     # `claude --model` takes an alias (opus/sonnet/haiku) or a full model id.
-    claude_model: str = os.environ.get("CLAUDE_MODEL", "sonnet")
-    claude_router_model: str = os.environ.get("CLAUDE_ROUTER_MODEL", "haiku")
+    # Opus for the planner: it chooses the table, the fields and the grouping,
+    # and a wrong choice there produces a query that runs and answers the
+    # wrong question — the expensive kind of failure.
+    claude_model: str = os.environ.get("CLAUDE_MODEL", "opus")
+    # Stage 1 picks the module everything downstream is written against, so it
+    # is not the place to save tokens either.
+    claude_router_model: str = os.environ.get("CLAUDE_ROUTER_MODEL", "sonnet")
     claude_timeout: float = float(os.environ.get("CLAUDE_TIMEOUT", "180"))
 
     # ---- openrouter transport ------------------------------------------
