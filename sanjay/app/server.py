@@ -28,6 +28,7 @@ from bca import Conversation, Planner                            # noqa: E402
 from config import settings                                      # noqa: E402
 from crm_client import CRMError, SangamCRMClient                 # noqa: E402
 from llm import LLMClient, LLMError                              # noqa: E402
+import resolve                                                    # noqa: E402
 
 log = logging.getLogger("sanjay")
 logging.basicConfig(level=logging.INFO,
@@ -45,15 +46,17 @@ _index: si.SchemaIndex = None
 _llm: LLMClient = None
 _crm: SangamCRMClient = None
 _planner: Planner = None
+_users: resolve.UserNames = None
 
 
 @app.on_event("startup")
 async def startup() -> None:
-    global _index, _llm, _crm, _planner
+    global _index, _llm, _crm, _planner, _users
     _index = si.load()
     _llm = LLMClient()
     _crm = SangamCRMClient()
     _planner = Planner(_llm, _index)
+    _users = resolve.UserNames(_crm)
 
     fields = sum(len(m.fields) for m in _index.modules.values())
     log.info("schema index: %d modules, %d fields", len(_index.modules), fields)
@@ -187,9 +190,15 @@ async def confirm(req: ConfirmRequest) -> JSONResponse:
         payload["error"] = exc.safe
         return JSONResponse(payload)
 
+    # The query read one table, so any user column is still a UUID. Resolve it
+    # here, on the way to the browser — the SQL is untouched.
+    rows, columns = result.rows, result.columns
+    if resolve.user_columns(columns):
+        rows, columns = resolve.annotate(rows, columns, await _users.map())
+
     payload.update({
-        "columns": result.columns,
-        "rows": result.rows,
+        "columns": columns,
+        "rows": rows,
         "count": result.count,
         "count_label": result.count_label,
         "returned": len(result.rows),

@@ -89,6 +89,12 @@ Hard limits of this endpoint — a query that breaks one of these fails:
 - ONE table per query, plus its `_cstm` companion, which is joined for you.
   You CANNOT join two modules. If a question needs data from two modules,
   say so at rung A instead of trying — a pivot join is not possible here.
+- A user id is NOT one of those cases. Group by and select `assigned_user_id`
+  (or any `*_user_id`) exactly as you would any other column: the backend
+  looks the ids up against the user list after the rows come back and shows
+  the person's name beside each one. So "sales by user", "leads per owner"
+  and the like are ordinary single-table questions. Do not warn about it, do
+  not ask how to proceed, and never refuse the question for that reason.
 - No subqueries, no UNION, no HAVING, no ORDER BY inside `where`.
 - Aggregates without `group_by` collapse everything into a single row. If you
   aggregate per category, you MUST set `group_by`.
