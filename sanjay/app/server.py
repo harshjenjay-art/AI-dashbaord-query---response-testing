@@ -183,37 +183,23 @@ async def confirm(req: ConfirmRequest) -> JSONResponse:
                             "configured — add credentials to .env to run it.")
         return JSONResponse(payload)
 
-    # A join through a pivot that has parallel siblings cannot be settled from
-    # the schema — they all look equally valid and give different answers. So
-    # run the user's own question against each and rank by how much of the
-    # real total each accounts for. Nothing is hardcoded: if the CRM gains a
-    # new numbered pivot tomorrow, it is measured like the rest.
-    alts = _parallel_pivots(plan)
-    if alts:
-        ranked = await trial.rank_pivots(_crm, plan, alts)
-        best = next((r for r in ranked if r.get("recommended")), None)
-        if best and len([r for r in ranked if r.get("coverage", 0) > 0.01]) > 1:
-            payload["pivot_trial"] = [
-                {k: r[k] for k in ("pivot", "coverage", "rows", "recommended")
-                 if k in r} for r in ranked]
-            payload["pivot_note"] = (
-                f"`{plan.table}` reaches this field through {len(alts)} parallel "
-                f"relationships. Ran the question against each — "
-                f"`{best['pivot']}` accounts for {best['coverage']:.0%} of the "
-                f"total, the most of any, so it was used.")
-            if best["pivot"] not in plan.join:
-                plan.join = trial._swap(
-                    plan.join, alts[0]["pivot"], best["pivot"],
-                    {alts[0].get("related_fk"): best and next(
-                        (c.get("related_fk") for c in alts
-                         if c["pivot"] == best["pivot"]), None)})
-                reply["sql"] = plan.display_sql()
-                payload["sql"] = reply["sql"]
-                payload["api_payload"] = plan.api_payload(settings.result_limit)
-
+    # NOTE: the pivot trial is deliberately NOT run here.
+    # Running it inline fired four extra queries before the user's own, and
+    # the real query then failed with the API resolving its pagination count
+    # against `accounts` instead of `opportunities` — the identical payload
+    # succeeds when fired on its own. Cause not yet established, so the
+    # capability stays available as `python3 -c "from trial import ..."` and
+    # via pivot_probe.py rather than on the request path, where it was
+    # turning a working query into a failed one.
     try:
         result = await _crm.custom_query(
-            select=plan.select,
+            # select_param(), not select — it carries the FROM/JOIN. Sending
+            # bare columns made the API infer the base table from the first
+            # column prefix (`accounts`) and drop the join entirely, so the
+            # query failed while the LOGGED payload looked correct, because
+            # api_payload() was already using select_param(). Log and wire
+            # must read the same field.
+            select=plan.select_param(),
             query=plan.query_param(),      # GROUP BY rides in here
             sort=plan.sort,
             order_by=plan.order_by if plan.sort else "",

@@ -200,12 +200,32 @@ class QueryPlan:
     def grouped(self) -> bool:
         return bool(self.group_by)
 
+    def _expand_aliases(self, group_by: str) -> str:
+        """Replace `AS` aliases in GROUP BY with the expression they name.
+
+        The endpoint runs a `count(*) as aggregate` pagination query that
+        drops the select list, so an alias used in GROUP BY is an unknown
+        column there — 500, even though the SQL is valid MySQL on its own.
+        `sort` is unaffected: that one does resolve aliases.
+        """
+        if not group_by:
+            return group_by
+        pairs = re.findall(r"([\w.]+\s*\([^()]*\)|[\w.]+)\s+AS\s+(\w+)",
+                           self.select, re.I)
+        out = group_by
+        for expr, alias in pairs:
+            if expr.strip().lower() == alias.lower():
+                continue
+            out = re.sub(rf"(?<![\w.]){re.escape(alias)}(?![\w.])",
+                         expr.strip(), out)
+        return out
+
     def query_param(self) -> str:
         """The `query` value to send: conditions, with GROUP BY smuggled in."""
         if not self.group_by:
             return self.where
         head = self.where or "1=1"
-        return f"{head} GROUP BY {self.group_by}"
+        return f"{head} GROUP BY {self._expand_aliases(self.group_by)}"
 
     def display_sql(self) -> str:
         """Readable SQL for the user and for the verifier. Never sent as-is."""
@@ -588,6 +608,19 @@ def _endpoint_errors(plan: QueryPlan, idx) -> list:
                 f"pivot `{table}` is joined without `{table}.deleted_at IS NULL`.",
                 f"deleted links would be counted — add "
                 f"`AND {table}.deleted_at IS NULL` to that ON clause."))
+
+    # An alias in GROUP BY is rewritten by query_param(), but say so — a
+    # silent rewrite hides a real misunderstanding of the endpoint.
+    if plan.group_by:
+        aliases = {a for _e, a in re.findall(
+            r"([\w.]+\s*\([^()]*\)|[\w.]+)\s+AS\s+(\w+)", plan.select, re.I)}
+        used = {w for w in re.findall(r"[\w.]+", plan.group_by)} & aliases
+        if used:
+            out.append(Finding(
+                "WARN", "group-by-alias",
+                f"group_by uses select alias(es) {', '.join(sorted(used))}; the "
+                f"endpoint's pagination count query cannot see them.",
+                "rewritten to the full expression before firing."))
 
     for bad, why in (("HAVING", "HAVING returns a gateway error"),
                      ("ORDER BY", "ORDER BY inside the conditions is a 500 — "

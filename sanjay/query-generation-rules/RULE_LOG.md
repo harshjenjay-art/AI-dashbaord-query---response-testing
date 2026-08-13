@@ -5,6 +5,10 @@ Each entry: date · stage · rule · tag · what triggered it.
 
 ---
 
+### 2026-08-13 — v3.7 · two live failures
+- **[Stage 4] GROUP BY cannot reference a select alias** · [CODE] · `GROUP BY won_month` -> 500 `Unknown column 'won_month'`. The endpoint runs `select count(*) as aggregate from <table> where <your query>` for pagination, and that query has no select list, so the alias does not exist in it. Repeat the full expression instead. `sort` DOES resolve aliases — only GROUP BY is affected. Enforced: `QueryPlan.query_param()` expands aliases; a WARN records that it happened. Triggered: "New vs Renewal sales month wise", ref 151848.
+- **[Stage 6] The wire and the log must read the same field** · [CODE] · confirm sent `plan.select` (bare columns) while logging `plan.api_payload()` (which uses `select_param()`, carrying FROM/JOIN). The API therefore inferred the base table from the first column prefix — `accounts` — and dropped the join, while the logged payload looked perfect and passed every manual replay. Cost four wrong hypotheses (column order, date filters, limit, the pivot trial) before the mismatch was spotted. A diagnostic that does not read the sent bytes will confidently point away from the bug.
+
 ### 2026-08-13 — v3.6 · measure, do not memorise
 - **[Stage 5] Parallel pivots are ranked by running the actual question** · [CODE] · `app/trial.py`. Founder ruling: a manual pivot mapping breaks when the schema changes, so nothing is stored. Each candidate is run against this question, compared to a no-join baseline, and ranked by coverage. Live on state-wise closed-won: account_opportunity_1 99.1% (34,421 of 34,723), account_opportunity 98.4%, _2/_3 0.1%. The recommendation is the OPPOSITE of the one I would have hardcoded.
 - **[Stage 2] Similar fields are ranked by RECENT record count** · [MODEL] · the schema block now carries a 6-month count beside each field and flags STALE where a field has history but nothing in 6 months. Two fields can both look populated while only one is still written to; a dead field returns rows that stop at some date, which reads as a real answer.
