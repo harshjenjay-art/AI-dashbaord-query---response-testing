@@ -1,5 +1,5 @@
 # Sangam CRM — Query Generation & Execution Rules (CANONICAL)
-**v3.3 · 13 Aug 2026 · IST**
+**v3.4 · 13 Aug 2026 · IST**
 
 > **This is the single source of truth for how a business question becomes a safe, correct query and a real answer.** It supersedes all earlier scattered notes. Every rule here is either **grounded in the verified schema**, **discovered by testing the live API**, or **locked by the founder in session**. When a new rule is learned, append it (see `HOW_TO_EXTEND.md`) and bump the version.
 >
@@ -180,6 +180,7 @@ Everything in the left column can drift (as seen with routing/field bugs). Every
 | Version | Date | What changed |
 |---|---|---|
 | v1.0 | (earlier) | Initial B-C-A + COUNT(id) + verification rules (Claude Code's first summary) |
+| v3.4 | 13 Aug 2026 | Multi-join lifted. The API accepts any number of joins — three verified, including a pivot hop; the one-join cap was ours, written when only one join had been tested. Cross-module fields now go through the pivot in two hops (`opportunities -> account_opportunity -> accounts`), which is what "state wise sales" needs since `opportunities.state` has 0 records. Two [CODE] guards added: the ON-column pivot check now runs on EVERY join, and a pivot joined without `deleted_at IS NULL` is an error (it silently counts deleted links, inflating aggregates). Parallel numbered pivots: the UNNUMBERED one is the populated one — `account_opportunity` has 50,915 rows, `_1`/`_2`/`_3` do not even carry the same FK columns. |
 | v3.3 | 13 Aug 2026 | Stage 6: every failure is written to `logs/errors.jsonl` with the raw upstream response, the payload sent and the traceback — the detail that is deliberately withheld from the browser is now recoverable. |
 | v3.2 | 13 Aug 2026 | Stage 6: raw ids never reach the result table — a user-id column is replaced by the name, not shown alongside it (founder ruling). |
 | v3.1 | 13 Aug 2026 | Rulings executed. `NOW()`/`INTERVAL` confirmed live and added to supported functions, with a server-local-time caveat (Stage 3). `SELECT`-blocked-everywhere pinned as its own Stage 4 rule after a controlled re-test — and the corollary recorded: `FROM`/`JOIN` are **not** blocked, so inline joins survive. `meta.total_records` grouped-call caveat promoted to its own rule. Verifier gaps closed: a field qualified to a table absent from FROM is now `unknown-table` (was silently passed); bare table aliases are now rejected (`AS` rule was tagged [CODE] while nothing enforced it); `event_members.event_management_id` reclassified as a direct FK, clearing a false positive on Sales query S2. Both legacy handoffs marked SUPERSEDED. |

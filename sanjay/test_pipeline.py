@@ -207,6 +207,19 @@ async def main() -> None:
           not codes({"table": "opportunities",
                      "select": "opportunities.id, accounts.name",
                      "join": "JOIN accounts AS a ON a.id = opportunities.id"}))
+    # Two-hop pivot join — the shape "state wise sales" needs.
+    hop = {"table": "opportunities",
+           "select": "accounts.state, SUM(opportunities.amount) AS amt",
+           "group_by": "accounts.state",
+           "join": "JOIN account_opportunity ON account_opportunity.opportunity_id "
+                   "= opportunities.id AND account_opportunity.deleted_at IS NULL "
+                   "JOIN accounts ON accounts.id = account_opportunity.account_id "
+                   "AND accounts.deleted_at IS NULL"}
+    check("a two-hop pivot join passes", not codes(hop), str(codes(hop)))
+    check("a pivot joined without its soft-delete guard is caught",
+          "pivot-without-soft-delete" in codes(
+              {**hop, "join": hop["join"].replace(
+                  " AND account_opportunity.deleted_at IS NULL", "")}))
     check("joining ON a pivot-homed field is rejected",
           "join-on-pivot-field" in codes(
               {"table": "opportunities", "select": "opportunities.id, accounts.name",

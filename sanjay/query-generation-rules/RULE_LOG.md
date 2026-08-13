@@ -5,6 +5,13 @@ Each entry: date · stage · rule · tag · what triggered it.
 
 ---
 
+### 2026-08-13 — v3.4 · multi-join lifted (state wise sales)
+- **[Stage 4] Any number of joins is accepted** · [MODEL] · three verified live, including a two-hop pivot; LEFT JOIN works too. The single-join limit was OURS, not the API's — written conservatively when only one join had been tested. Triggered: founder asked whether the single join was a real constraint.
+- **[Stage 2] Cross-module fields go through the pivot in two hops** · [MODEL] · `opportunities -> account_opportunity -> accounts`. Needed because `opportunities.state` and `opportunities.city` exist with **0 records** — the Stage 2 zero-record rule showing up in a real question. Live: state-wise closed-won, Maharashtra 1,192,570,337.50 across 11,722 deals.
+- **[Stage 3] Every joined pivot needs its own soft-delete guard** · [MODEL] → **[CODE]** · a pivot joined without `deleted_at IS NULL` counts deleted links, which inflates an aggregate rather than erroring. Enforced in `_endpoint_errors` as `pivot-without-soft-delete`.
+- **[Stage 4] The ON-column pivot check runs on every join** · [CODE] · it previously inspected only the first ON clause, so a bad second join passed verification.
+- **[Stage 2] Of parallel numbered pivots, the UNNUMBERED one is live** · [CODE-relevant] · `account_opportunity` carries 50,915 rows; `account_opportunity_1/_2/_3` do not even have `opportunity_id` (500, unknown column in on clause). Verified by probing each.
+
 ### 2026-08-13 — v3.3 · durable error log
 - **[Stage 6] Every failure writes to `logs/errors.jsonl`** · [CODE] · question, generated SQL, exact rest_data, upstream response verbatim, traceback; user gets a short ref to quote. Triggered: founder request. `exc.detail` carries the raw SQL error and is correctly kept from the browser, but it was only reaching stdout — so the one thing needed to diagnose a failure died with the process. Six paths wired: CRM query, generation/verification, planner, unhandled, LLM transport, CRM login. Secrets redacted at any depth; file self-trims at 2 MB.
 

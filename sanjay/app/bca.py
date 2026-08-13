@@ -44,10 +44,13 @@ revenue, deal value and won business live on Opportunity, including when the
 question names a product, because Opportunity carries its own product and
 amount fields.
 
-The engine CAN join a second table, so name one as well when the question
-genuinely needs a field the metric's module does not hold (a person's name,
-an account's city). Keep it to what the question needs: every extra module
-costs schema detail on every later turn. Prefer one. At most 3.
+The engine CAN join, so also name any module holding a field the question
+needs but the metric's module does not. Geography is the common case: a
+question about sales by state or city needs Account as well as Opportunity,
+because Opportunity's own city/state columns are empty.
+
+Keep it to what the question needs — every extra module costs schema detail
+on every later turn. At most 3.
 Use the exact module names from the catalogue."""
 
 
@@ -88,19 +91,34 @@ statement. You supply the parts below and the app assembles them:
   order_by   "ASC" or "DESC".
 
 Hard limits of this endpoint — a query that breaks one of these fails:
-- You may join ONE other table when the question needs a field the base table
-  does not have. Put it in `join`, never in `select`:
-    "join": "JOIN users AS u ON u.id = leads.assigned_user_id"
+- You may JOIN as many tables as the question needs. Put them in `join`,
+  never in `select`:
+    "join": "JOIN users ON users.id = leads.assigned_user_id"
   Rules for a join:
-    * the ON column on the base side must be a REAL column (the schema block
-      shows it on the module table). A field the schema calls a PIVOT
-      relationship is not a column and MySQL rejects it in ON.
-    * qualify every column in a joined query — an unqualified name that
-      exists on both tables is rejected as ambiguous.
-    * add `AND <joined>.deleted_at IS NULL` yourself; only the base table gets
-      it automatically.
-  If the only route between two modules is a pivot, join the pivot table
-  itself. If even that will not work, say so at rung A rather than guessing.
+    * every ON column must be a REAL column. A field the schema calls a PIVOT
+      relationship is NOT a column — MySQL rejects it in an ON clause.
+    * qualify every column — an unqualified name that exists on two joined
+      tables is rejected as ambiguous.
+    * every joined table needs `AND <table>.deleted_at IS NULL` in its ON
+      clause. Only the base table gets it automatically, and a pivot without
+      it silently counts deleted links.
+
+  CROSS-MODULE FIELDS GO THROUGH THE PIVOT, IN TWO HOPS. When the schema says
+  a field lives on a pivot, join the pivot and then the far table:
+
+    question: sales by state (state lives on Account, not Opportunity)
+    "table": "opportunities",
+    "join": "JOIN account_opportunity ON account_opportunity.opportunity_id = opportunities.id
+             AND account_opportunity.deleted_at IS NULL
+             JOIN accounts ON accounts.id = account_opportunity.account_id
+             AND accounts.deleted_at IS NULL",
+    "select": "accounts.state AS state, SUM(opportunities.amount) AS won_amount",
+    "group_by": "accounts.state"
+
+  If the schema lists SEVERAL numbered pivots for one relationship
+  (account_opportunity, _1, _2, _3) they are parallel relationships, not
+  duplicates. The UNNUMBERED one is the populated one — use it, and say at
+  rung A if the question needs one of the others.
 - A user id does NOT need a join. Group by and select `assigned_user_id`
   (or any `*_user_id`) exactly as you would any other column: the backend
   looks the ids up against the user list after the rows come back and shows
@@ -494,6 +512,17 @@ AGGREGATE = re.compile(r"\b(COUNT|SUM|AVG|MIN|MAX)\s*\(", re.I)
 COLUMN_REF = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*")
 
 
+def _on_clauses(join: str) -> str:
+    """Just the ON conditions, with the JOIN targets removed.
+
+    Scanning the whole join text for `x.y = z.w` would also match nothing
+    useful, but keeping the ON text separate makes the pivot check read on
+    every join rather than only the first.
+    """
+    return " ".join(re.findall(r"\bON\s+(.*?)(?=\bJOIN\b|$)", join,
+                               re.I | re.S))
+
+
 def _endpoint_errors(plan: QueryPlan, idx) -> list:
     """Checks specific to this endpoint, on top of the schema verifier."""
     from sql_verify import Finding
@@ -533,10 +562,11 @@ def _endpoint_errors(plan: QueryPlan, idx) -> list:
             f"x.id = {plan.table}.<fk>\" — the API does not resolve "
             f"relationships for you."))
 
-    # The ON column has to be a real column. A pivot-homed field is a
-    # relationship, not a column, and MySQL rejects it in an ON clause.
-    for qual, col in re.findall(r"\bON\s+(?:(\w+)\.)?(\w+)\s*=\s*(?:\w+\.)?\w+",
-                                plan.join, re.I):
+    # Every ON column has to be a real column — checked on all joins, not just
+    # the first. A pivot-homed field is a relationship, not a column, and
+    # MySQL rejects it in an ON clause.
+    for qual, col in re.findall(r"(?:(\w+)\.)?(\w+)\s*=\s*(?:\w+\.)?\w+",
+                                _on_clauses(plan.join)):
         table = plan.table if not qual or qual.lower() == base else qual
         f = idx.get_field(table, col) if idx.table_exists(table) else None
         if f is not None and f.home == si.FieldHome.PIVOT:
@@ -545,6 +575,19 @@ def _endpoint_errors(plan: QueryPlan, idx) -> list:
                 f"`{table}.{col}` is a pivot relationship, not a column — "
                 f"MySQL rejects it in an ON clause.",
                 f"join through the pivot `{f.pivot}` instead."))
+
+    # A pivot joined without its soft-delete guard silently counts deleted
+    # links. With aggregates that inflates the number rather than erroring —
+    # the wrong-but-plausible answer this whole layer exists to prevent. Only
+    # the BASE table gets deleted_at applied automatically.
+    for table in re.findall(r"\bJOIN\s+(\w+)", plan.join, re.I):
+        if idx.table_kind(table) == "pivot" and not re.search(
+                rf"\b{re.escape(table)}\.deleted_at\b", plan.join, re.I):
+            out.append(Finding(
+                "ERROR", "pivot-without-soft-delete",
+                f"pivot `{table}` is joined without `{table}.deleted_at IS NULL`.",
+                f"deleted links would be counted — add "
+                f"`AND {table}.deleted_at IS NULL` to that ON clause."))
 
     for bad, why in (("HAVING", "HAVING returns a gateway error"),
                      ("ORDER BY", "ORDER BY inside the conditions is a 500 — "
