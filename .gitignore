@@ -22,3 +22,6 @@ venv/
 .vscode/
 .idea/
 .DS_Store
+
+# Derived — rebuilt by `python3 schema_fetch.py --all`
+api_export.json
