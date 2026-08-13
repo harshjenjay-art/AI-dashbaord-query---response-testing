@@ -36,9 +36,18 @@ ROUTER_SYSTEM = """You route business questions about a CRM to the modules that 
 You will be given a catalogue of modules. Reply with JSON only:
 {"modules": ["Lead", "Opportunity"], "reasoning": "one short sentence"}
 
-Pick every module the question could need, including ones needed only for a
-join (e.g. a question about an opportunity's city needs Account too). Pick at
-most 6. Use the exact module names from the catalogue."""
+The query engine reads ONE table per query and cannot join. So the module you
+pick has to hold both the number being measured and the field the question
+slices or filters by. A module that only names the subject is not enough.
+
+Pick the module that owns the metric. Sales, revenue, deal value and won
+business live on Opportunity — including when the question names a product,
+because Opportunity carries its own product and amount fields. Do not add a
+module as a join partner; there is no join to serve it.
+
+Name more than one module only when the question covers genuinely separate
+populations and each could be answered on its own. Prefer one. At most 3.
+Use the exact module names from the catalogue."""
 
 
 PLANNER_SYSTEM = """You are a careful CRM analyst for Enjay IT Solutions, a renewal-led multi-product cloud reseller. You turn business questions from non-technical staff into verified SQL.
@@ -246,7 +255,9 @@ class Planner:
             raise LLMError("I could not match that question to any CRM module. "
                            "Try naming the record type — leads, opportunities, "
                            "contracts, accounts.")
-        return picked[:6]
+        # Only one table is ever queried, so extra modules are schema the
+        # query can never use — pure prompt cost on every planner turn.
+        return picked[:3]
 
     # ---- stage 2: clarify, summarise, generate ---------------------------
 

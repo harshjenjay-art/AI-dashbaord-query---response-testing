@@ -15,7 +15,68 @@ from __future__ import annotations
 import schema_index as si
 
 # Fields shown per module in the compact catalogue.
-CATALOG_FIELDS = 6
+CATALOG_FIELDS = 7
+
+# Bookkeeping columns. Nearly every row has them, so a size-sorted catalogue
+# fills up with these and tells the router nothing about what a module is FOR
+# — the reason "product wise sales" once routed to ProductMaster instead of
+# Opportunity, whose `amount` and `product_sub_category` were never shown.
+CATALOG_BOILERPLATE = {
+    "id", "created_at", "created_by", "updated_at", "updated_by",
+    "modified_user_id", "modified_by", "assigned_user_id", "deleted_at",
+    "team_id", "team_set_id", "date_entered", "date_modified",
+    "untouched_since", "untouched_since_days", "how_old", "how_old_days",
+    "converted", "card_scanned", "is_today_birthday", "is_today_anniversary",
+    "is_today_special_event", "recurring_wise_status",
+}
+
+# What a business question actually asks for: a number to measure, and a
+# dimension to slice it by. Fields whose names carry these win a catalogue slot.
+MEASURE_HINTS = ("amount", "total", "value", "price", "revenue", "cost",
+                 "qty", "quantity", "count", "margin", "discount", "commission")
+DIMENSION_HINTS = ("status", "stage", "source", "type", "category", "group",
+                   "product", "reason", "priority", "rating", "industry",
+                   "region", "territory", "department", "hierarchy")
+
+
+def _tier(field) -> int:
+    """0 = a number to measure, 1 = a dimension to slice by, 2 = other,
+    3 = bookkeeping."""
+    name = field.back_name.lower()
+    if name in CATALOG_BOILERPLATE:
+        return 3
+    if any(h in name for h in MEASURE_HINTS):
+        return 0
+    if field.enum or any(h in name for h in DIMENSION_HINTS):
+        return 1
+    return 2
+
+
+def _catalog_names(mod) -> list:
+    """The fields that say what this module is for.
+
+    A business question needs both a number and something to slice it by, so
+    the line reserves slots for each rather than letting whichever tier is
+    larger take every slot — Opportunity has enough `_c` amount fields to fill
+    the line with measures alone and push `product_sub_category` off it.
+    """
+    buckets = {0: [], 1: [], 2: [], 3: []}
+    for f in mod.fields.values():
+        if f.populated:
+            buckets[_tier(f)].append(f)
+    for group in buckets.values():
+        group.sort(key=lambda f: -f.record_count)
+
+    quota = {0: 3, 1: 3}
+    chosen = [f for tier, n in quota.items() for f in buckets[tier][:n]]
+    for tier in (0, 1, 2, 3):                 # fill any spare slots
+        for f in buckets[tier]:
+            if len(chosen) >= CATALOG_FIELDS:
+                break
+            if f not in chosen:
+                chosen.append(f)
+    chosen.sort(key=lambda f: (_tier(f), -f.record_count))
+    return [f.back_name for f in chosen[:CATALOG_FIELDS]]
 # Enum keys shown per dropdown field before truncating.
 MAX_ENUM_KEYS = 24
 # Modules with fewer records than this are omitted from the catalogue.
@@ -37,8 +98,7 @@ def catalog(idx: si.SchemaIndex) -> str:
     for mod in sorted(idx.modules.values(), key=lambda m: -m.total_records):
         if mod.total_records < MIN_RECORDS or _is_noise(mod.name):
             continue
-        top = sorted(mod.fields.values(), key=lambda f: -f.record_count)
-        names = [f.back_name for f in top[:CATALOG_FIELDS] if f.populated]
+        names = _catalog_names(mod)
         lines.append(f"{mod.name} (table: {mod.table}, {mod.total_records:,} records)"
                      f" — {', '.join(names)}")
     return "\n".join(lines)
