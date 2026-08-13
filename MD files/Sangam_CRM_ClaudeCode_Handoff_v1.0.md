@@ -1,3 +1,7 @@
+> ⚠ **SUPERSEDED** — this file is historical context only. For current rules,
+> read `query-generation-rules/QUERY_GENERATION_RULES.md` (canonical, versioned).
+> Where this file conflicts with the canonical rules, the rules win.
+
 # Sangam CRM — Claude Code Handoff
 **v1.0 · 11 Aug 2026 · Session 3 of 3**
 

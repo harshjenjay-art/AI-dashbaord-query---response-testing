@@ -116,7 +116,7 @@ async def build(modules: list, periods: list, compare: bool) -> dict:
         print(f"  fetching stats for {len(wanted)} module(s) "
               f"x {len(periods)} period(s) = {len(wanted) * len(periods)} calls")
 
-        stats = {}
+        stats, failed = {}, []
         for i, module in enumerate(wanted, 1):
             try:
                 stats[module] = await fetch_module(crm, module, tables[module], periods)
@@ -124,8 +124,22 @@ async def build(modules: list, periods: list, compare: bool) -> dict:
                 print(f"    [{i}/{len(wanted)}] {module:<26} {total:>10,} records"
                       if isinstance(total, int) else
                       f"    [{i}/{len(wanted)}] {module:<26} {total}")
-            except CRMError as exc:
-                print(f"    [{i}/{len(wanted)}] {module:<26} FAILED — {exc.safe}")
+            except Exception as exc:              # noqa: BLE001
+                # A read timeout on one big module must not discard the other
+                # 90. module-usage-stats scans every field of every row, so a
+                # large module can exceed the client's 60s ceiling; that is a
+                # property of the endpoint, not an error in the sweep.
+                kind = type(exc).__name__
+                detail = getattr(exc, "safe", "") or kind
+                failed.append((module, detail))
+                print(f"    [{i}/{len(wanted)}] {module:<26} SKIPPED — {detail}")
+            sys.stdout.flush()
+
+        if failed:
+            print(f"\n  {len(failed)} module(s) could not be fetched:")
+            for name, why in failed:
+                print(f"    {name:<26} {why}")
+            print("  Re-run with --modules <names> to retry just those.")
 
         export = {
             "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

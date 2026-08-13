@@ -41,7 +41,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REF = os.path.dirname(HERE)  # reference exports live one level up
 
 JSON_EXPORT = os.path.join(REF, "period_responses_20260807.json")
-RELATIONSHIPS_XLSX = os.path.join(REF, "Relationships_20260808.xlsx")
+# The workbooks were moved into Sheets/ after this cache was first built, so a
+# rebuild broke while the cached index kept working — the failure only surfaces
+# when someone actually runs --build. Both locations are accepted so neither
+# layout breaks it again.
+RELATIONSHIPS_XLSX = next(
+    (p for p in (os.path.join(REF, "Sheets", "Relationships_20260808.xlsx"),
+                 os.path.join(REF, "Relationships_20260808.xlsx"))
+     if os.path.exists(p)),
+    os.path.join(REF, "Sheets", "Relationships_20260808.xlsx"))
 CACHE = os.path.join(HERE, "schema_index.json")
 
 PERIODS = ["30d", "6m", "12m", "24m", "All Time"]
@@ -58,7 +66,15 @@ DIRECT_RELATE_FIELDS = {
     "modified_by",
 }
 # (module, field) pairs confirmed as plain relate despite not being audit fields.
-DIRECT_RELATE_EXCEPTIONS = {("Lead", "account_id")}
+DIRECT_RELATE_EXCEPTIONS = {
+    ("Lead", "account_id"),
+    # Verified against the metadata 13 Aug 2026: event_members points at
+    # event_management through a plain relate column, with no pivot in
+    # between. Without this the classifier reads the `_id` suffix and the
+    # parallel pivots and guesses "pivot", which made the verifier reject
+    # Sales query S2 for a join that is actually correct.
+    ("EventMember", "event_management_id"),
+}
 
 # Columns present on every table but not always enumerated in the metadata
 # export. Never flag these as unknown.

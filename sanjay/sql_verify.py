@@ -37,6 +37,9 @@ BLOCKED_KEYWORDS = [
 DOCUMENTED_FUNCTIONS = {
     "count", "sum", "avg", "round", "datediff", "date_format", "coalesce",
     "nullif", "case",
+    # Verified live 13 Aug 2026 (F2): `leads.created_at >= NOW() - INTERVAL 30 DAY`
+    # returned 200. Absent from doc V4's list, which is not the same as blocked.
+    "now", "interval",
 }
 
 SQL_KEYWORDS = {
@@ -232,6 +235,25 @@ def _check_api_guardrails(sql: str, out: list):
             "the list may not be exhaustive — confirm with one live call."))
 
 
+# FROM/JOIN <table> <alias> with no AS between them. Laravel 11 parses this
+# and then fails at runtime, so it is a silent-wrong-SQL class, not a style nit.
+BARE_ALIAS_RE = re.compile(
+    r"\b(?:FROM|JOIN)\s+([A-Za-z_]\w*)\s+(?!AS\b)([A-Za-z_]\w*)\b", re.I)
+
+
+def _check_bare_aliases(sql: str, out: list):
+    """Table aliases must be introduced with AS."""
+    for m in BARE_ALIAS_RE.finditer(sql):
+        table, alias = m.group(1), m.group(2)
+        if alias.lower() in SQL_KEYWORDS:
+            continue                       # `FROM leads WHERE`, `JOIN x ON`
+        out.append(Finding(
+            "ERROR", "bare-alias",
+            f"`{table} {alias}` aliases without AS — this parses but fails at "
+            f"runtime in Laravel 11.",
+            f"write `{table} AS {alias}`."))
+
+
 def _check_pivot_guards(sql: str, refs: list, idx: si.SchemaIndex, out: list):
     for table, alias in refs:
         if not idx.is_pivot(table):
@@ -263,11 +285,33 @@ def verify(sql: str, idx: si.SchemaIndex | None = None) -> list:
     aliases |= {m.group(1).lower() for m in ALIAS_DEF_RE.finditer(clean)}
 
     seen: set = set()
+    unknown_quals: set = set()
     for m in QUALIFIED_RE.finditer(clean):
         qual, name = m.group(1), m.group(2)
         table = tmap.get(qual.lower())
         if table:
             _check_field(table, name, idx, f"{qual}.{name}", out, seen)
+        elif qual.lower() not in aliases and qual.lower() not in unknown_quals:
+            # A qualifier we cannot resolve. Previously skipped in silence,
+            # which let `accounts.name` pass verification inside a query whose
+            # FROM is `opportunities` — and the API then rejects it with
+            # "Unknown column 'accounts.name' in 'field list'". Verified
+            # passing something the endpoint refuses is the worst failure this
+            # file can have, so it is an error either way.
+            unknown_quals.add(qual.lower())
+            if idx.table_exists(qual):
+                out.append(Finding(
+                    "ERROR", "unknown-table",
+                    f"`{qual}.{name}` refers to table `{qual}`, which is not in "
+                    f"this query's FROM/JOIN — the API does not resolve "
+                    f"relationships for you.",
+                    f"join `{qual}` explicitly, or drop the column."))
+            else:
+                out.append(Finding(
+                    "ERROR", "unknown-table",
+                    f"`{qual}.{name}` is qualified by `{qual}`, which is "
+                    f"neither a table in the schema nor an alias in this query.",
+                    "check the table name or define the alias."))
 
     # Unqualified columns belong to the base table. Only explicit FROM/JOIN
     # refs count here — the auto-joined `_cstm` must not make a single-table
@@ -289,6 +333,7 @@ def verify(sql: str, idx: si.SchemaIndex | None = None) -> list:
     # enum checks need the real literals, so they run on the original text
     _check_enums(sql, tmap, idx, out, base_table)
     _check_pivot_guards(clean, refs, idx, out)
+    _check_bare_aliases(clean, out)
     _check_api_guardrails(clean, out)
 
     order = {"ERROR": 0, "WARN": 1, "INFO": 2}

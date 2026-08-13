@@ -5,6 +5,16 @@ Each entry: date · stage · rule · tag · what triggered it.
 
 ---
 
+### 2026-08-13 — v3.1 · rulings executed (audit steps 3-8)
+- **[Stage 3] `NOW()` + `INTERVAL` supported** · [CODE] · added to DOCUMENTED_FUNCTIONS. Triggered: F2 live test — `leads.created_at >= NOW() - INTERVAL 30 DAY` returned 200 / 2,319 rows. Cleared 9 spurious warnings across S4a/S4b/S4c/S6/S7/S11 and others; one remains (`FIELD` in Q12, still undocumented).
+- **[Stage 3] `NOW()` is server-local, not UTC** · [MODEL] · keep it in ported queries (the data was written in the same clock); prefer explicit UTC ranges in generated SQL when day boundaries matter.
+- **[Stage 4] `SELECT` blocked in every parameter, incl. `select`** · [CODE] · 422 `forbidden keyword: 'select'`, with a bare-column control returning 200 on the identical query. Doc V4 is wrong. **Corollary: `FROM`/`JOIN` are not blocked** — the inline-join capability survives, so the F1 unlock is unaffected.
+- **[Stage 4] `meta.total_records` on grouped calls** · [CODE] · returns the largest group, not the row count. Use `len(data[])`.
+- **[Stage 2] Foreign-qualified fields are no longer invisible** · [CODE] · `accounts.name` inside a `FROM opportunities` query was silently passed and then rejected by the API as `Unknown column`. Now `unknown-table`. This was the only gap where verification could report success on a query that cannot run.
+- **[Stage 3] Bare table aliases rejected** · [MODEL] → **[CODE]** promotion · `FROM leads l` parses and fails at runtime in Laravel 11. The rule claimed [CODE] while nothing enforced it; 84 instances across the 57 legacy queries were invisible.
+- **[Stage 2] `event_members.event_management_id` is a DIRECT relate column** · [CODE] · added to `DIRECT_RELATE_EXCEPTIONS`; the classifier had guessed "pivot" from the `_id` suffix and the parallel pivots, wrongly rejecting Sales query S2. Founder-verified against the metadata; the Stage 2 conventions table was right and the verifier was wrong.
+- **[infra] The schema index could not be rebuilt at all** · found while applying the above. `RELATIONSHIPS_XLSX` pointed at the project root, but the workbooks had been moved into `Sheets/`; the cached index kept working, so the breakage was invisible until someone ran `--build`. Both paths are now accepted.
+
 ### 2026-08-13 — v3.0 · Stage 4/5 corrected by live test (closes pending decision #2)
 Twelve probes against `enjayworld.njcrm.in`, read-only, small limits.
 
