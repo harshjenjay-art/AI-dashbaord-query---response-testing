@@ -1,0 +1,82 @@
+{
+ "Account.account_id": {
+  "checked": {
+   "account_account": 30428,
+   "account_account_2": 2556,
+   "account_account_4": 60
+  },
+  "links": 0,
+  "pivot": ""
+ },
+ "Account.contact_id": {
+  "checked": {
+   "account_contact": 0,
+   "contact_account": 253
+  },
+  "links": 253,
+  "pivot": "contact_account"
+ },
+ "FreeCrm.account_id": {
+  "checked": {
+   "account_free_crm": 4612,
+   "account_free_crm_1": 2528,
+   "account_free_crm_2": 1104
+  },
+  "links": 0,
+  "pivot": ""
+ },
+ "InwardOutward.account_id": {
+  "checked": {
+   "account_inward_outward": 230,
+   "account_inward_outward_1": 204,
+   "account_inward_outward_2": 3,
+   "account_inward_outward_3": 1
+  },
+  "links": 0,
+  "pivot": ""
+ },
+ "Lead.contact_id": {
+  "checked": {
+   "contact_lead": 48126,
+   "contact_lead_1": 23768
+  },
+  "links": 0,
+  "pivot": ""
+ },
+ "Opportunity.account_id": {
+  "checked": {
+   "account_opportunity": 50915,
+   "account_opportunity_1": 50140,
+   "account_opportunity_2": 44,
+   "account_opportunity_3": 49
+  },
+  "links": 0,
+  "pivot": ""
+ },
+ "Rma.account_id": {
+  "checked": {
+   "account_rma": 9,
+   "account_rma_1": 0,
+   "account_rma_2": 1
+  },
+  "links": 0,
+  "pivot": ""
+ },
+ "Rma.product_id": {
+  "checked": {
+   "product_rma": 2,
+   "product_rma_1": 1,
+   "product_rma_2": 0
+  },
+  "links": 0,
+  "pivot": ""
+ },
+ "User.account_id": {
+  "checked": {
+   "user_account": 0,
+   "user_account_1": 0
+  },
+  "links": 0,
+  "pivot": ""
+ }
+}

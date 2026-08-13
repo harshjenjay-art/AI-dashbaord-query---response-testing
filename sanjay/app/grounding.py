@@ -155,8 +155,35 @@ def _describe_module(mod: si.Module, period: str) -> str:
     return "\n".join(lines)
 
 
+def _probe_counts(module: str, field: str) -> dict:
+    """Measured link counts per candidate pivot, from `pivot_probe.py`."""
+    try:
+        import pivot_probe
+        return pivot_probe.resolved(module, field).get("checked", {}) or {}
+    except Exception:                                  # noqa: BLE001
+        return {}
+
+
 def _pivot_entry(f: si.Field, mod: si.Module) -> str:
     if f.ambiguous_pivot:
+        # If the pivots have been probed, give the model the measured link
+        # counts. "Ask the user" is right, but a question with no numbers in
+        # it is unanswerable — nobody knows which of four identically-named
+        # pivots they want. With counts the fork becomes a real choice.
+        probed = _probe_counts(mod.name, f.back_name)
+        if probed:
+            ranked = sorted(probed.items(), key=lambda kv: -kv[1])
+            shown = ", ".join(f"{p} ({n:,} links)" for p, n in ranked if n > 0)
+            fks = {c["pivot"]: c for c in f.pivot_candidates}
+            best = ranked[0][0]
+            c = fks.get(best, {})
+            return (f"  {f.back_name} -> {len([n for _p, n in ranked if n > 0])} "
+                    f"parallel pivots CARRY DATA: {shown}. These are different "
+                    f"relationships and give DIFFERENT answers — offer the "
+                    f"populated ones as a rung-B fork with their link counts, "
+                    f"and do not pick one silently. Join form for {best}: "
+                    f"JOIN {best} ON {best}.{c.get('related_fk')} = {mod.table}.id "
+                    f"AND {best}.deleted_at IS NULL")
         names = ", ".join(c["pivot"] for c in f.pivot_candidates)
         return (f"  {f.back_name} -> AMBIGUOUS: {len(f.pivot_candidates)} parallel "
                 f"pivots exist ({names}). Do not guess — ask the user.")

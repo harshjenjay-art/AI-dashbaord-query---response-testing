@@ -5,6 +5,11 @@ Each entry: date · stage · rule · tag · what triggered it.
 
 ---
 
+### 2026-08-13 — v3.5 · parallel pivots measured, not guessed (CORRECTS v3.4)
+- **[Stage 2] RETRACTED: "the unnumbered pivot is the live one"** · the v3.4 claim was wrong. It rested on probing all four candidates with `opportunity_id`, which only the unnumbered pivot has — the others use `opportunity_id_1/_2/_3`, so they failed for the wrong reason and I read that as "not real". Probed with each pivot's own FK: account_opportunity 50,915 links, account_opportunity_1 50,140, _3 49, _2 44. All four carry data.
+- **[Stage 2] Parallel pivots give DIFFERENT answers — never auto-pick** · [CODE] · same state-wise closed-won question: account_opportunity -> 100 states, 34,050 deals, top Maharashtra 1.19B; account_opportunity_1 -> 66 states, 34,420 deals, top **Gujarat** 1.48B. True ungrouped total 34,722 deals, so neither is complete. Two plausible answers naming different top states is exactly the silent-wrong-answer class.
+- **[Stage 2] `pivot_probe.py` measures every ambiguous pivot** · [CODE] · one COUNT per candidate using its own FKs, cached to pivot_probe.json. The schema block now carries the measured link counts, so the planner can offer a rung-B fork with real numbers rather than asking "which of these four?" — a question no business user can answer.
+
 ### 2026-08-13 — v3.4 · multi-join lifted (state wise sales)
 - **[Stage 4] Any number of joins is accepted** · [MODEL] · three verified live, including a two-hop pivot; LEFT JOIN works too. The single-join limit was OURS, not the API's — written conservatively when only one join had been tested. Triggered: founder asked whether the single join was a real constraint.
 - **[Stage 2] Cross-module fields go through the pivot in two hops** · [MODEL] · `opportunities -> account_opportunity -> accounts`. Needed because `opportunities.state` and `opportunities.city` exist with **0 records** — the Stage 2 zero-record rule showing up in a real question. Live: state-wise closed-won, Maharashtra 1,192,570,337.50 across 11,722 deals.
