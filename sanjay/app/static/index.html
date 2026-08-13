@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sanjay — ask the CRM</title>
+<style>
+  :root{
+    --paper:#f4f1ea; --ink:#1e2420; --muted:#6b7169;
+    --green:#2f5d50; --green-soft:#e6ede9; --brass:#b08434;
+    --line:#ddd8cc; --card:#fffdf8; --danger:#8c3b2e;
+    --mono:"Space Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);
+       font:16px/1.55 "Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+  header{padding:28px 24px 18px;border-bottom:1px solid var(--line)}
+  .wrap{max-width:1000px;margin:0 auto}
+  h1{margin:0;font:600 25px/1.2 "Fraunces",Georgia,serif;letter-spacing:-.01em}
+  .sub{color:var(--muted);font-size:13px;margin-top:6px}
+  .status{font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:8px}
+  .status b{color:var(--green)}
+  main{padding:24px}
+  .askbar{display:flex;gap:10px;margin-bottom:20px}
+  input[type=text]{flex:1;padding:13px 15px;border:1px solid var(--line);
+       border-radius:8px;background:var(--card);font-size:15px;color:var(--ink)}
+  input[type=text]:focus{outline:2px solid var(--green);outline-offset:-1px}
+  button{padding:13px 20px;border:0;border-radius:8px;background:var(--green);
+       color:#fff;font-size:15px;font-weight:500;cursor:pointer}
+  button:hover{background:#26493f}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  button.ghost{background:transparent;color:var(--green);
+       border:1px solid var(--line);font-weight:400}
+  button.ghost:hover{background:var(--green-soft);border-color:var(--green)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;
+       padding:18px 20px;margin-bottom:14px}
+  .tag{display:inline-block;font-family:var(--mono);font-size:10px;
+       letter-spacing:.08em;text-transform:uppercase;padding:3px 8px;
+       border-radius:4px;background:var(--green-soft);color:var(--green);
+       margin-bottom:10px}
+  .tag.brass{background:#f6edd8;color:#7a5a17}
+  .tag.err{background:#f7e6e2;color:var(--danger)}
+  .q{font:500 18px/1.4 "Fraunces",Georgia,serif;margin:0 0 4px}
+  .why{color:var(--muted);font-size:13px;margin-bottom:12px}
+  .opts{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+  /* `button` sets white-on-green; a chip must restate colour and hover, or the
+     base rule's :hover (higher specificity) repaints it green-on-green. */
+  .opt{padding:9px 14px;border:1px solid var(--line);border-radius:20px;
+       background:var(--paper);color:var(--ink);cursor:pointer;
+       font-size:14px;font-weight:400}
+  .opt:hover{background:var(--green-soft);border-color:var(--green);
+       color:var(--green)}
+  ul{margin:8px 0 0;padding-left:20px;font-size:14px;color:var(--muted)}
+  li{margin:2px 0}
+  pre{font-family:var(--mono);font-size:12.5px;line-height:1.6;
+       background:#20261f;color:#e8e4d9;padding:16px;border-radius:8px;
+       overflow-x:auto;margin:0}
+  .sqlhead{display:flex;justify-content:space-between;align-items:center;
+       margin-bottom:10px}
+  .tabs{display:flex;gap:6px;align-items:center}
+  .tab{padding:6px 11px;border:1px solid var(--line);border-radius:6px;
+       background:transparent;color:var(--muted);font-family:var(--mono);
+       font-size:11px;letter-spacing:.04em;font-weight:400}
+  .tab:hover{background:var(--green-soft);color:var(--green)}
+  .tab.on{background:var(--green-soft);color:var(--green);
+       border-color:var(--green-soft);font-weight:700}
+  code{font-family:var(--mono);font-size:11.5px;background:var(--green-soft);
+       color:var(--green);padding:1px 4px;border-radius:3px}
+  .count{font-family:var(--mono);font-size:13px;color:var(--green);
+       font-weight:700}
+  .tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+  table{border-collapse:collapse;width:100%;font-size:13.5px}
+  th{background:var(--green-soft);color:var(--green);text-align:left;
+       padding:9px 12px;font-weight:600;white-space:nowrap;
+       font-family:var(--mono);font-size:11px;letter-spacing:.04em;
+       text-transform:uppercase}
+  td{padding:9px 12px;border-top:1px solid var(--line);white-space:nowrap}
+  tr:nth-child(even) td{background:#faf8f2}
+  .muted{color:var(--muted);font-size:13px}
+  .err{color:var(--danger)}
+  .spin{display:inline-block;width:13px;height:13px;border:2px solid var(--line);
+       border-top-color:var(--green);border-radius:50%;animation:s .7s linear infinite;
+       vertical-align:-2px;margin-right:7px}
+  @keyframes s{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1>Ask the CRM</h1>
+  <div class="sub">A business question becomes verified SQL, runs against Sangam CRM, and shows you exactly what ran.</div>
+  <div class="status" id="status">checking…</div>
+</div></header>
+
+<main><div class="wrap">
+  <div class="askbar">
+    <input type="text" id="q" autocomplete="off"
+           placeholder="e.g. show me source-wise lead performance this year">
+    <button id="askBtn">Ask</button>
+  </div>
+  <div id="thread"></div>
+</div></main>
+
+<script>
+const $ = s => document.querySelector(s);
+const thread = $('#thread');
+let sessionId = '';
+let busy = false;
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function card(html, cls = '') {
+  const d = document.createElement('div');
+  d.className = 'card ' + cls;
+  d.innerHTML = html;
+  thread.appendChild(d);
+  d.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+  return d;
+}
+
+function setBusy(on, label) {
+  busy = on;
+  $('#askBtn').disabled = on;
+  if (on) card(`<span class="spin"></span><span class="muted">${esc(label)}</span>`, 'pending');
+  else document.querySelectorAll('.pending').forEach(n => n.remove());
+}
+
+async function post(path, body) {
+  const r = await fetch(path, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body),
+  });
+  return r.json();
+}
+
+async function loadStatus() {
+  try {
+    const s = await fetch('/api/status').then(r => r.json());
+    let t = `schema <b>${s.modules}</b> modules · <b>${s.fields}</b> fields`
+          + ` · model <b>${esc(s.model)}</b> · crm <b>${esc(s.crm)}</b>`;
+    if (!s.ready) t += ` · <span style="color:#8c3b2e">missing: ${esc(s.missing.join(', '))}</span>`;
+    $('#status').innerHTML = t;
+  } catch { $('#status').textContent = 'backend not reachable'; }
+}
+
+function render(res) {
+  if (res.session_id) sessionId = res.session_id;
+
+  if (res.action === 'error' || (res.error && !res.sql)) {
+    return card(`<span class="tag err">Problem</span>
+      <div class="err">${esc(res.error)}</div>`);
+  }
+
+  if (res.action === 'clarify') {
+    const rung = {C: 'Missing detail', B: 'Which reading?', A: 'Tell me more'}[res.rung] || 'Question';
+    const opts = (res.options || []).map(o =>
+      `<button class="opt" data-a="${esc(o)}">${esc(o)}</button>`).join('');
+    const el = card(`<span class="tag">${esc(rung)} · rung ${esc(res.rung)}</span>
+      <p class="q">${esc(res.question)}</p>
+      ${res.why ? `<div class="why">${esc(res.why)}</div>` : ''}
+      <div class="opts">${opts}</div>
+      <div class="askbar">
+        <input type="text" class="freetext" placeholder="or answer in your own words">
+        <button class="ghost send">Send</button>
+      </div>`);
+    el.querySelectorAll('.opt').forEach(b =>
+      b.onclick = () => reply(b.dataset.a));
+    const box = el.querySelector('.freetext');
+    el.querySelector('.send').onclick = () => box.value.trim() && reply(box.value.trim());
+    box.onkeydown = e => { if (e.key === 'Enter' && box.value.trim()) reply(box.value.trim()); };
+    box.focus();
+    return el;
+  }
+
+  if (res.action === 'summarize') {
+    const list = a => (a || []).map(x => `<li>${esc(x)}</li>`).join('');
+    const el = card(`<span class="tag brass">Before I run it</span>
+      <p class="q">${esc(res.summary)}</p>
+      ${res.produces?.length ? `<div class="muted">Produces:</div><ul>${list(res.produces)}</ul>` : ''}
+      ${res.filters?.length ? `<div class="muted" style="margin-top:8px">Filters:</div><ul>${list(res.filters)}</ul>` : ''}
+      <div class="askbar" style="margin-top:16px;margin-bottom:0">
+        <button class="confirm">Confirm &amp; run</button>
+        <input type="text" class="freetext" placeholder="or add a condition first">
+        <button class="ghost send">Add</button>
+      </div>`);
+    el.querySelector('.confirm').onclick = confirmRun;
+    const box = el.querySelector('.freetext');
+    el.querySelector('.send').onclick = () => box.value.trim() && reply(box.value.trim());
+    box.onkeydown = e => { if (e.key === 'Enter' && box.value.trim()) reply(box.value.trim()); };
+    return el;
+  }
+
+  if (res.action === 'result') {
+    const payload = res.api_payload ? JSON.stringify(res.api_payload, null, 2) : '';
+    let html = `<span class="tag">Generated SQL</span>`;
+    if (res.explanation) html += `<p class="q">${esc(res.explanation)}</p>`;
+    html += `<div class="sqlhead"><span class="muted">verified against the schema
+      ${res.repairs ? `· ${res.repairs} auto-repair(s)` : ''}</span>
+      <span class="tabs">
+        <button class="tab on" data-t="sql">Readable SQL</button>
+        <button class="tab" data-t="api">Sent to API</button>
+        <button class="ghost copy">Copy</button>
+      </span></div>
+      <pre class="pane" data-p="sql">${esc(res.sql)}</pre>`;
+
+    if (payload) {
+      html += `<div class="pane" data-p="api" hidden>
+        <div class="muted" style="margin-bottom:6px">${esc(res.api_endpoint || 'POST /api/v2/custom-query')}
+          — the endpoint takes no <code>SELECT</code> keyword and has no
+          <code>group_by</code> parameter, so GROUP BY rides inside
+          <code>query</code>.</div>
+        <pre>${esc(payload)}</pre></div>`;
+    }
+
+    if (res.warnings?.length)
+      html += `<ul style="margin-top:10px">${res.warnings.map(w =>
+        `<li>${esc(w)}</li>`).join('')}</ul>`;
+
+    if (res.error) {
+      html += `<div style="margin-top:14px"><span class="tag err">Did not run</span>
+        <div class="err">${esc(res.error)}</div></div>`;
+    } else if (res.rows) {
+      html += `<div class="sqlhead" style="margin-top:18px">
+        <span class="count">${Number(res.count).toLocaleString()} ${esc(res.count_label || 'records')}</span>
+        <span class="muted">showing ${res.returned} · ${res.elapsed_ms} ms</span></div>`;
+      html += res.rows.length ? table(res.columns, res.rows)
+                              : `<div class="muted">The query ran and matched no rows.</div>`;
+    }
+    const el = card(html);
+    let shown = 'sql';
+    el.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+      shown = b.dataset.t;
+      el.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
+      el.querySelectorAll('.pane').forEach(p => p.hidden = p.dataset.p !== shown);
+    });
+    el.querySelector('.copy').onclick = e => {
+      navigator.clipboard.writeText(shown === 'api' ? payload : res.sql);
+      e.target.textContent = 'Copied';
+      setTimeout(() => e.target.textContent = 'Copy', 1200);
+    };
+    return el;
+  }
+
+  return card(`<pre>${esc(JSON.stringify(res, null, 2))}</pre>`);
+}
+
+function table(cols, rows) {
+  const head = cols.map(c => `<th>${esc(c)}</th>`).join('');
+  const body = rows.map(r =>
+    `<tr>${cols.map(c => `<td>${esc(r[c])}</td>`).join('')}</tr>`).join('');
+  return `<div class="tablewrap"><table><thead><tr>${head}</tr></thead>
+          <tbody>${body}</tbody></table></div>`;
+}
+
+async function ask() {
+  const q = $('#q').value.trim();
+  if (!q || busy) return;
+  thread.innerHTML = '';
+  sessionId = '';
+  card(`<span class="tag">You asked</span><p class="q">${esc(q)}</p>`);
+  setBusy(true, 'reading the schema…');
+  try { render(await post('/api/ask', {question: q})); }
+  catch { card('<span class="tag err">Problem</span><div class="err">Could not reach the backend.</div>'); }
+  finally { setBusy(false); }
+}
+
+async function reply(answer) {
+  if (busy) return;
+  card(`<span class="tag">You answered</span><p class="q">${esc(answer)}</p>`);
+  setBusy(true, 'thinking…');
+  try { render(await post('/api/reply', {session_id: sessionId, answer})); }
+  finally { setBusy(false); }
+}
+
+async function confirmRun() {
+  if (busy) return;
+  setBusy(true, 'generating, verifying, running…');
+  try { render(await post('/api/confirm', {session_id: sessionId})); }
+  finally { setBusy(false); }
+}
+
+$('#askBtn').onclick = ask;
+$('#q').onkeydown = e => { if (e.key === 'Enter') ask(); };
+loadStatus();
+</script>
+</body>
+</html>

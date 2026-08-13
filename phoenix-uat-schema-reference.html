@@ -1,0 +1,834 @@
+<title>Phoenix UAT Schema Reference</title>
+<style>
+  :root{
+    --bg:#F6F7F9; --surface:#FFFFFF; --surface-2:#EEF0F4;
+    --ink:#171B24; --ink-dim:#565E6E; --ink-faint:#8991A3;
+    --line:#E2E5EB; --line-strong:#CBD0DA;
+    --brand:#3A4A9F; --brand-ink:#2E3B82;
+    --sales:#4457C9; --sales-bg:#EEF0FC;
+    --autodesk:#AD6423; --autodesk-bg:#FBF0E4;
+    --support:#1B8A72; --support-bg:#E9F7F2;
+    --good:#1B8A56; --new:#8991A3;
+    --warn-bg:#FDF3E3; --warn-line:#E8C989; --warn-ink:#7A5416;
+    --code-bg:#EEF0F4; --code-ink:#33395E;
+    --shadow: 0 1px 2px rgba(23,27,36,.04), 0 8px 24px -12px rgba(23,27,36,.12);
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Liberation Sans", Roboto, Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", "Courier New", monospace;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#10131A; --surface:#171B24; --surface-2:#1D2230;
+      --ink:#E7E9EE; --ink-dim:#9AA1B2; --ink-faint:#6B7285;
+      --line:#262B37; --line-strong:#333A49;
+      --brand:#94A2FF; --brand-ink:#B4C0FF;
+      --sales:#94A2FF; --sales-bg:#1B2040;
+      --autodesk:#E5A15C; --autodesk-bg:#2E2213;
+      --support:#57CFA9; --support-bg:#122A24;
+      --good:#57CFA9; --new:#6B7285;
+      --warn-bg:#2C2410; --warn-line:#4E3E17; --warn-ink:#E3BD73;
+      --code-bg:#1D2230; --code-ink:#C7CCF2;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px -12px rgba(0,0,0,.5);
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#10131A; --surface:#171B24; --surface-2:#1D2230;
+    --ink:#E7E9EE; --ink-dim:#9AA1B2; --ink-faint:#6B7285;
+    --line:#262B37; --line-strong:#333A49;
+    --brand:#94A2FF; --brand-ink:#B4C0FF;
+    --sales:#94A2FF; --sales-bg:#1B2040;
+    --autodesk:#E5A15C; --autodesk-bg:#2E2213;
+    --support:#57CFA9; --support-bg:#122A24;
+    --good:#57CFA9; --new:#6B7285;
+    --warn-bg:#2C2410; --warn-line:#4E3E17; --warn-ink:#E3BD73;
+    --code-bg:#1D2230; --code-ink:#C7CCF2;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px -12px rgba(0,0,0,.5);
+  }
+  :root[data-theme="light"]{
+    --bg:#F6F7F9; --surface:#FFFFFF; --surface-2:#EEF0F4;
+    --ink:#171B24; --ink-dim:#565E6E; --ink-faint:#8991A3;
+    --line:#E2E5EB; --line-strong:#CBD0DA;
+    --brand:#3A4A9F; --brand-ink:#2E3B82;
+    --sales:#4457C9; --sales-bg:#EEF0FC;
+    --autodesk:#AD6423; --autodesk-bg:#FBF0E4;
+    --support:#1B8A72; --support-bg:#E9F7F2;
+    --good:#1B8A56; --new:#8991A3;
+    --warn-bg:#FDF3E3; --warn-line:#E8C989; --warn-ink:#7A5416;
+    --code-bg:#EEF0F4; --code-ink:#33395E;
+    --shadow: 0 1px 2px rgba(23,27,36,.04), 0 8px 24px -12px rgba(23,27,36,.12);
+  }
+
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg); color:var(--ink); font-family:var(--sans);
+    font-size:15px; line-height:1.6; -webkit-font-smoothing:antialiased;
+  }
+  a{color:var(--brand-ink); text-decoration:none;}
+  a:hover{text-decoration:underline;}
+  a:focus-visible, button:focus-visible, summary:focus-visible{outline:2px solid var(--brand); outline-offset:2px; border-radius:3px;}
+  code, .mono{font-family:var(--mono);}
+  h1,h2,h3,h4{text-wrap:balance; margin:0; font-weight:700; letter-spacing:-0.01em;}
+  p{margin:0;}
+  .wrap{max-width:1180px; margin:0 auto; padding:0 28px;}
+
+  /* ---------- header ---------- */
+  header.top{
+    border-bottom:1px solid var(--line);
+    background:var(--surface);
+    padding:30px 0 26px;
+  }
+  .eyebrow{
+    font-family:var(--mono); font-size:11.5px; letter-spacing:.09em; text-transform:uppercase;
+    color:var(--brand-ink); font-weight:600; display:flex; align-items:center; gap:8px;
+  }
+  .eyebrow .dot{width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block;}
+  h1.title{font-size:30px; margin-top:10px; max-width:46ch;}
+  .subtitle{color:var(--ink-dim); font-size:15.5px; margin-top:10px; max-width:66ch;}
+  .stats{display:flex; flex-wrap:wrap; gap:10px; margin-top:22px;}
+  .stat{
+    background:var(--surface-2); border:1px solid var(--line); border-radius:10px;
+    padding:10px 14px; min-width:118px;
+  }
+  .stat .n{font-family:var(--mono); font-variant-numeric:tabular-nums; font-size:20px; font-weight:700; color:var(--ink);}
+  .stat .l{font-size:11.5px; color:var(--ink-dim); margin-top:2px;}
+
+  /* ---------- layout ---------- */
+  .layout{display:grid; grid-template-columns:220px 1fr; gap:40px; padding:34px 0 90px; align-items:start;}
+  @media (max-width:880px){ .layout{grid-template-columns:1fr;} nav.toc{position:static !important; order:-1;} }
+
+  nav.toc{position:sticky; top:24px; display:flex; flex-direction:column; gap:2px; font-size:13.5px;}
+  nav.toc .toc-h{font-family:var(--mono); font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-faint); margin:14px 0 6px;}
+  nav.toc .toc-h:first-child{margin-top:0;}
+  nav.toc a{
+    color:var(--ink-dim); padding:6px 10px; border-radius:7px; display:flex; justify-content:space-between; gap:8px;
+  }
+  nav.toc a:hover{background:var(--surface-2); text-decoration:none; color:var(--ink);}
+  nav.toc a .ct{font-family:var(--mono); font-variant-numeric:tabular-nums; color:var(--ink-faint); font-size:12px;}
+
+  main{min-width:0;}
+  section{margin-bottom:64px;}
+  section.domain{scroll-margin-top:20px;}
+
+  .domain-head{display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:10px;}
+  .domain-head h2{font-size:23px;}
+  .domain-intro{color:var(--ink-dim); max-width:74ch; margin-bottom:22px;}
+
+  .tag-swatch{width:9px;height:9px;border-radius:2.5px; display:inline-block;}
+
+  /* ---------- callouts ---------- */
+  .callout{
+    border:1px solid var(--line); background:var(--surface); border-radius:12px;
+    padding:16px 18px; margin:18px 0; box-shadow:var(--shadow);
+  }
+  .callout.warn{background:var(--warn-bg); border-color:var(--warn-line); color:var(--warn-ink);}
+  .callout h4{font-size:13px; text-transform:uppercase; letter-spacing:.04em; margin-bottom:6px;}
+  .callout p{font-size:14px; line-height:1.65;}
+  .callout p + p{margin-top:8px;}
+  .callout code{background:var(--code-bg); color:var(--code-ink); padding:1px 5px; border-radius:4px; font-size:12.5px;}
+  .callout.warn code{background:rgba(122,84,22,.1); color:var(--warn-ink);}
+
+  /* ---------- diagram card ---------- */
+  .diagram-card{
+    border:1px solid var(--line); border-radius:14px; background:var(--surface);
+    padding:6px 14px 14px; margin:20px 0 28px; box-shadow:var(--shadow); overflow-x:auto;
+  }
+  .diagram-card .cap{font-family:var(--mono); font-size:11px; color:var(--ink-faint); padding:10px 4px 2px; letter-spacing:.03em;}
+
+  /* ---------- table cards ---------- */
+  .card-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(300px,1fr)); gap:14px; margin:18px 0;}
+  .tcard{
+    border:1px solid var(--line); background:var(--surface); border-radius:12px; padding:16px;
+    box-shadow:var(--shadow); display:flex; flex-direction:column; gap:10px;
+  }
+  .tcard .head{display:flex; align-items:flex-start; justify-content:space-between; gap:8px;}
+  .tcard .tname{font-family:var(--mono); font-size:15px; font-weight:600; color:var(--ink);}
+  .badge{
+    font-size:10.5px; font-family:var(--mono); padding:2.5px 7px; border-radius:99px; white-space:nowrap;
+    display:inline-flex; align-items:center; gap:4px; border:1px solid transparent; letter-spacing:.02em;
+  }
+  .badge.existing{color:var(--good); background:color-mix(in srgb, var(--good) 14%, transparent); }
+  .badge.new{color:var(--ink-dim); background:var(--surface-2); border-color:var(--line);}
+  .tcard .role{font-size:13.5px; color:var(--ink-dim); line-height:1.55;}
+  .colchips{display:flex; flex-wrap:wrap; gap:5px;}
+  .colchip{
+    font-family:var(--mono); font-size:11.5px; background:var(--code-bg); color:var(--code-ink);
+    padding:2.5px 7px; border-radius:6px;
+  }
+  .tcard .cnt{font-size:11px; color:var(--ink-faint); font-family:var(--mono);}
+
+  /* ---------- reference tables (junctions) ---------- */
+  .reftable-wrap{overflow-x:auto; border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); margin:18px 0;}
+  table.reftable{border-collapse:collapse; width:100%; min-width:760px; font-size:13px; background:var(--surface);}
+  table.reftable caption{text-align:left; font-family:var(--mono); font-size:11.5px; color:var(--ink-faint); padding:10px 14px; letter-spacing:.03em;}
+  table.reftable th{
+    text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--ink-faint);
+    padding:9px 14px; border-bottom:1px solid var(--line-strong); background:var(--surface-2); white-space:nowrap;
+    position:sticky; top:0;
+  }
+  table.reftable td{padding:9px 14px; border-bottom:1px solid var(--line); vertical-align:top; color:var(--ink);}
+  table.reftable tr:last-child td{border-bottom:none;}
+  table.reftable td.mono, table.reftable .mono{font-family:var(--mono); font-size:12.5px;}
+  table.reftable td.dim{color:var(--ink-dim);}
+  .arrow{color:var(--ink-faint);}
+  .m2m{font-size:10px; font-family:var(--mono); color:var(--support); border:1px solid var(--support); border-radius:99px; padding:1px 6px;}
+  .o2m{font-size:10px; font-family:var(--mono); color:var(--ink-faint); border:1px solid var(--line-strong); border-radius:99px; padding:1px 6px;}
+
+  h3.subhead{font-size:16px; margin:30px 0 4px;}
+  .subhead-note{font-size:13px; color:var(--ink-dim); margin-bottom:6px; max-width:72ch;}
+
+  footer{border-top:1px solid var(--line); padding:26px 0 60px; color:var(--ink-faint); font-size:12.5px; line-height:1.7;}
+  footer .wrap{display:flex; flex-direction:column; gap:4px;}
+  footer code{font-family:var(--mono); background:var(--code-bg); padding:1px 5px; border-radius:4px;}
+
+  ::selection{background:color-mix(in srgb, var(--brand) 28%, transparent);}
+</style>
+
+<header class="top">
+  <div class="wrap">
+    <div class="eyebrow"><span class="dot"></span>Schema reference &middot; parsed from raw SQL export</div>
+    <h1 class="title">Phoenix UAT &mdash; Sales, Autodesk &amp; Service/Support</h1>
+    <p class="subtitle">Phoenix UAT is another client instance of the same Enjay CRM module framework as your <code class="mono">sanchay-crm</code> database &mdash; same <code class="mono">field_defs</code> / <code class="mono">relationships</code> / <code class="mono">sub_panels</code> metadata tables, far more modules configured. This reference covers the three domains you're reporting on: Sales Pipeline, Autodesk Subscription/Renewal, and Service &amp; Support &mdash; table roles, key columns, and the verified join graph, so you can write report SQL with confidence.</p>
+    <div class="stats">
+      <div class="stat"><div class="n">509</div><div class="l">tables in Phoenix UAT</div></div>
+      <div class="stat"><div class="n">244</div><div class="l">tables in sanchay&#8209;crm</div></div>
+      <div class="stat"><div class="n">186</div><div class="l">shared table names</div></div>
+      <div class="stat"><div class="n">~90</div><div class="l">tables covered below</div></div>
+    </div>
+  </div>
+</header>
+
+<div class="wrap layout">
+  <nav class="toc">
+    <a href="#overview">Overview &amp; how to read this</a>
+    <a href="#architecture">Framework internals</a>
+    <div class="toc-h">Domains</div>
+    <a href="#sales"><span>Sales Pipeline</span><span class="ct">28</span></a>
+    <a href="#autodesk"><span>Autodesk Subscriptions</span><span class="ct">23</span></a>
+    <a href="#support"><span>Service &amp; Support</span><span class="ct">30</span></a>
+    <div class="toc-h">Reference</div>
+    <a href="#shared-core">Shared-core column deltas</a>
+    <a href="#provenance">Data provenance</a>
+  </nav>
+
+  <main>
+
+    <section id="overview">
+      <div class="domain-head"><h2>How this schema works</h2></div>
+      <p class="domain-intro">Four structural conventions repeat across all 509 tables. Knowing them saves you from re-discovering the same pattern in every domain below.</p>
+
+      <div class="callout">
+        <h4>1. <code>_cstm</code> companion tables hold custom fields</h4>
+        <p>Every core module has a matching <code>&lt;table&gt;_cstm</code> table (e.g. <code>accounts_cstm</code>, <code>quotations_cstm</code>) added through the Studio field builder. It's a strict 1:1 extension &mdash; join on <code>&lt;table&gt;_cstm.id_c = &lt;table&gt;.id</code>. Business-relevant fields often live here (e.g. quotation's <code>work_order_no_c</code>, lead's <code>indiamart_c</code> import flags), so report queries frequently need both tables.</p>
+      </div>
+      <div class="callout">
+        <h4>2. <code>_audit</code> tables are field-level change history</h4>
+        <p>Tables like <code>accounts_audit</code>, <code>autodesks_audit</code>, <code>calendars_audit</code> store one row per field change: <code>parent_id</code>, <code>field_name</code>, <code>old_value</code>, <code>new_value</code>. Useful for "who changed X and when" reports, not for current-state reporting.</p>
+      </div>
+      <div class="callout">
+        <h4>3. Numbered suffixes (<code>_1</code>, <code>_2</code>, <code>_3</code>) are distinct parallel relationships</h4>
+        <p>Where Studio needed more than one relationship between the same two modules, it appended a number rather than reusing one &mdash; e.g. <code>account_rma</code>, <code>account_rma_1</code>, <code>account_rma_2</code> are three separate, independently-populated links between Account and Rma, each with its own FK column pair (<code>account_id</code>/<code>rma_id</code>, <code>account_id_1</code>/<code>rma_id_1</code>, &hellip;). Never assume they're duplicates of one relationship &mdash; check <code>relationships.relationship_name</code> to see what each is actually used for in the UI.</p>
+      </div>
+      <div class="callout">
+        <h4>4. <code>relationships</code> is the authoritative join map, not the column names</h4>
+        <p>Studio-built modules often don't follow a predictable <code>module_id</code> naming convention on the pivot table. The <code>relationships</code> metadata table (parsed for this reference) gives the real pivot table name and exact FK column names per relationship &mdash; that's what the reference tables below are built from, not guesses from table/column names.</p>
+      </div>
+
+      <div class="callout warn">
+        <h4>Scope note</h4>
+        <p>This reference was built by parsing the six raw <code>.sql</code> files in the export directly (schema dump + <code>field_defs</code>/<code>relationships</code>/<code>sub_panels</code> metadata) &mdash; no database import was done. It covers the ~90 tables relevant to Sales Pipeline, Autodesk Subscriptions, and Service/Support, plus the shared "core" tables also present in <code>sanchay-crm</code>. It does not cover the other ~230 Phoenix-only tables (Tally accounting sync, HR/attendance, IVR/telephony, campaigns, imports, security/compliance, etc.) &mdash; ask if you need one of those domains catalogued too.</p>
+      </div>
+    </section>
+
+    <section id="architecture">
+      <div class="domain-head"><h2>Framework internals</h2></div>
+      <p class="domain-intro">Six tables power a no-code module-builder layer sitting on top of plain Laravel/Eloquent &mdash; the same role SuiteCRM's "Studio" plays. An admin adds a field, a relationship, a layout, or a related-list panel through the Studio UI without a developer touching code; these tables are what that UI reads and writes. Grounded directly in this repo's implementation (<code>app/Models/Admin/Studio/*</code>, <code>app/Models/Relationship.php</code>, <code>app/Helpers/StudioHelpers.php</code>, <code>app/Helpers/WorkflowHelpers.php</code>), which Phoenix UAT shares.</p>
+
+      <div class="diagram-card">
+        <div class="cap">how a module is assembled from these six tables</div>
+        <pre class="mermaid">
+%%{init: {"flowchart": {"useMaxWidth": false, "nodeSpacing": 45, "rankSpacing": 60, "curve": "basis"}}}%%
+graph TD
+  MM["module_managements<br/>is this module active? web/mobile/global-search visible?"]
+  FD["field_defs<br/>what fields exist, validation, dropdown source"]
+  LD["layout_defs<br/>where fields sit on edit/detail/list screens"]
+  REL["relationships<br/>real FK map between modules&#40;no DB-level FKs&#41;"]
+  SP["sub_panels<br/>which relationships get a related-list tab"]
+  LT["langtranslations<br/>labels + dropdown option text, per locale"]
+  MM --> FD --> LD
+  FD -.dom property.-> LT
+  REL --> SP
+  SP -.relationship_name.-> REL
+  REL -.LBL_ codes.-> LT
+        </pre>
+      </div>
+
+      <div class="card-grid">
+
+        <div class="tcard">
+          <div class="head"><span class="tname">module_managements</span><span class="badge existing">● in sanchay-crm</span></div>
+          <p class="role">Per-module registration switchboard: singular/plural display name, ordering, and whether the module shows on web, mobile, global search, and notifications. The gate that decides whether a module is "on" at all.</p>
+          <div class="colchips"><span class="colchip">module_name</span><span class="colchip">module_singular/plural</span><span class="colchip">module_web/mobile</span><span class="colchip">module_global_search</span></div>
+          <div class="cnt">Model: app/Models/Admin/Studio/ModuleManagement.php</div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">field_defs</span><span class="badge existing">● in sanchay-crm</span></div>
+          <p class="role">One row per field per module. <code>properties</code> (JSON) carries type, the <code>dom</code> dropdown-list name, and <code>readonly</code>/<code>required</code>/<code>searchable</code>/<code>reportable</code>/<code>importable</code>/<code>audit</code> flags. This is what makes forms, filters, import mapping, and the report field-picker dynamic instead of hardcoded per module &mdash; <code>reportable</code>/<code>searchable</code> literally gate whether a field appears in the report builder. <code>is_custom = 1</code> rows correspond to a physical column on the module's <code>_cstm</code> companion table.</p>
+          <div class="colchips"><span class="colchip">module_name</span><span class="colchip">field_name</span><span class="colchip">properties (json)</span><span class="colchip">is_custom</span></div>
+          <div class="cnt">Model: app/Models/Admin/Studio/FieldDef.php</div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">layout_defs</span><span class="badge existing">● in sanchay-crm</span></div>
+          <p class="role">Field arrangement per module and per screen (<code>layout_type</code>: edit/detail/list), with separate <code>web_layout_def</code> and <code>mobile_layout_def</code> JSON. Answers "where does this field sit," independently of whether it exists (<code>field_defs</code>) &mdash; a field can exist without appearing on any layout, e.g. an API-sync-only field.</p>
+          <div class="colchips"><span class="colchip">module_name</span><span class="colchip">layout_type</span><span class="colchip">web_layout_def</span><span class="colchip">mobile_layout_def</span></div>
+          <div class="cnt">Model: app/Models/Admin/Studio/LayoutDef.php</div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">relationships</span><span class="badge existing">● in sanchay-crm</span></div>
+          <p class="role">The real foreign-key catalog &mdash; this is what the join graphs in every domain below are built from. Pivot tables like <code>account_opportunity</code> or <code>ticket_rma</code> carry no actual MySQL foreign keys; the app enforces and traverses them entirely through this table's <code>relation_config</code> (pivot table name) and <code>parent_id_name</code>/<code>related_id_name</code> (the real FK columns). Read at runtime by <code>app/Traits/Relation.php</code> (attach/detach) and <code>app/Scopes/DynamicJoinsScope.php</code> / <code>app/Services/Sla/DynamicRelationship.php</code> (dynamic filter/report joins).</p>
+          <div class="colchips"><span class="colchip">parent_module / related_module</span><span class="colchip">relationship_type</span><span class="colchip">relation_config</span><span class="colchip">parent_id_name / related_id_name</span></div>
+          <div class="cnt">Model: app/Models/Relationship.php</div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">sub_panels</span><span class="badge existing">● in sanchay-crm</span></div>
+          <p class="role">Purely presentational: which related-list tab shows on a module's detail page (<code>parent_module</code> + <code>sub_module</code>, e.g. the "Contracts" tab on an Account), which columns display, and which <code>relationship_name</code> in <code>relationships</code> actually supplies the data. Delete every row here and the underlying links still work &mdash; you just lose the UI tab.</p>
+          <div class="colchips"><span class="colchip">parent_module / sub_module</span><span class="colchip">display_label</span><span class="colchip">available_fields / display_fields</span></div>
+          <div class="cnt">Model: app/Models/Admin/Studio/SubPanel.php</div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">langtranslations</span><span class="badge existing">● in sanchay-crm</span></div>
+          <p class="role">Two unrelated jobs distinguished by <code>default_label</code>. Normally: label translation &mdash; <code>group</code> = module/context, <code>key</code> = an <code>LBL_*</code> code, <code>text</code> (JSON, Spatie <code>HasTranslations</code>) = translated string per locale. When <code>default_label = 'Dom'</code>: the row <em>is</em> a dropdown option instead &mdash; <code>group</code> = the picklist name referenced from a field's <code>properties.dom</code>, <code>key</code>/<code>text</code> = option value/label, <code>order</code> = display order. That dual role is why this file is the largest in the export &mdash; it carries every picklist option for every module, not just UI copy.</p>
+          <div class="colchips"><span class="colchip">group</span><span class="colchip">key</span><span class="colchip">default_label</span><span class="colchip">text (json, per-locale)</span><span class="colchip">order</span></div>
+          <div class="cnt">Model: app/Models/Admin/Studio/LangTranslation.php</div>
+        </div>
+
+      </div>
+
+      <div class="callout">
+        <h4>One correction this implies</h4>
+        <p>Module name → actual DB table (what <code>Helpers::getTable('Account')</code> returns) is <strong>not</strong> resolved from <code>field_defs</code> or <code>relationships</code>. <code>moduleWiseTables()</code> (<code>app/Helpers/WorkflowHelpers.php:816</code>) scans <code>app/Models</code> for a class matching the module name and calls Eloquent's own <code>getTable()</code> on it, cached. The module→table link is anchored in the PHP model classes; the six tables above describe everything <em>around</em> that anchor &mdash; fields, layout, relationships, panels, labels &mdash; not the anchor itself.</p>
+      </div>
+    </section>
+
+    <!-- ================= SALES PIPELINE ================= -->
+    <section id="sales" class="domain">
+      <div class="domain-head">
+        <span class="tag-swatch" style="background:var(--sales)"></span>
+        <h2>Sales Pipeline</h2>
+      </div>
+      <p class="domain-intro">Lead → Account/Contact → Opportunity → Quotation → (won) Contract, backed by a shared Product/PriceBook catalog. This is the standard CRM funnel; Autodesk-specific and Tally-specific columns are bolted onto <code>accounts</code>/<code>opportunities</code> directly rather than living in separate pipeline tables.</p>
+
+      <p class="subhead-note">Split into three smaller diagrams for legibility &mdash; each shows only the primary relationship per pair; numbered variants (<code>_1</code>, <code>_2</code>&hellip;) and minor links (User, PaymentDetail) are omitted here but listed in full in the reference table below.</p>
+
+      <div class="diagram-card">
+        <div class="cap">1 of 3 &middot; lead-to-opportunity funnel</div>
+        <pre class="mermaid">
+%%{init: {"flowchart": {"useMaxWidth": false, "nodeSpacing": 55, "rankSpacing": 75, "curve": "basis"}}}%%
+graph TD
+  Campaign -->|campaign_lead| Lead
+  Campaign -->|campaign_opportunity| Opportunity
+  Contact -->|contact_lead| Lead
+  Account -->|account_lead| Lead
+  Account -->|account_contact| Contact
+  Account -->|account_opportunity| Opportunity
+  Contact -->|contact_opportunity M2M| Opportunity
+  Opportunity -->|opportunity_lead| Lead
+        </pre>
+      </div>
+
+      <div class="diagram-card">
+        <div class="cap">2 of 3 &middot; quote-to-close</div>
+        <pre class="mermaid">
+%%{init: {"flowchart": {"useMaxWidth": false, "nodeSpacing": 55, "rankSpacing": 75, "curve": "basis"}}}%%
+graph TD
+  Account -->|account_quotation| Quotation
+  Opportunity -->|opportunity_quotation| Quotation
+  Quotation -->|quotation_quotationlineitem| QuotationLineItem
+  Opportunity -->|opportunity_quotationlineitem| QuotationLineItem
+  Quotation -->|quotation_product| Product
+  Opportunity -->|opportunity_product| Product
+  Account -->|account_product| Product
+        </pre>
+      </div>
+
+      <div class="diagram-card">
+        <div class="cap">3 of 3 &middot; catalog, pricing &amp; contracts</div>
+        <pre class="mermaid">
+%%{init: {"flowchart": {"useMaxWidth": false, "nodeSpacing": 55, "rankSpacing": 75, "curve": "basis"}}}%%
+graph TD
+  PriceBook -->|pricebook_account| Account
+  PriceBook -->|pricebook_productmaster M2M| ProductMaster
+  ProductGroupMaster -->|M2M| ProductMaster
+  Account -->|account_contract| Contract
+  Opportunity -->|opportunity_contract| Contract
+  Contract -->|contract_product M2M| Product
+        </pre>
+      </div>
+
+      <h3 class="subhead">Core tables</h3>
+      <p class="subhead-note">Badges show whether the table already exists in your <code class="mono">sanchay-crm</code> database (with fewer columns &mdash; see <a href="#shared-core">shared-core deltas</a>) or is Phoenix-only.</p>
+      <div class="card-grid">
+
+        <div class="tcard">
+          <div class="head"><span class="tname">accounts</span><span class="badge existing">● in sanchay-crm</span></div>
+          <p class="role">Company/customer master record. In Phoenix this single table absorbs three normally-separate concerns: base CRM account fields, a full <code>tally_*</code> block for accounting-ledger sync, and a full <code>atd_*</code> block caching the Autodesk CSN (Customer Sold-to Number) profile for that account.</p>
+          <div class="colchips">
+            <span class="colchip">gstin / pan</span><span class="colchip">customer_type</span><span class="colchip">account_status</span>
+            <span class="colchip">rating</span><span class="colchip">tally_ledger_name</span><span class="colchip">tally_closing_balance</span>
+            <span class="colchip">atd_csn</span><span class="colchip">atd_status</span><span class="colchip">created_via_tally</span>
+          </div>
+          <div class="cnt">123 columns · Phoenix vs 74 in sanchay-crm</div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">accounts_cstm</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Studio custom fields for accounts. Notably <code>phoenix_customer_c</code> &mdash; a flag marking accounts specific to the "Phoenix" business unit within this tenant.</p>
+          <div class="colchips"><span class="colchip">customer_category_c</span><span class="colchip">phoenix_customer_c</span><span class="colchip">customer_csn_c</span><span class="colchip">sap_code_c</span></div>
+          <div class="cnt">16 columns</div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">contacts</span><span class="badge existing">● in sanchay-crm</span></div>
+          <p class="role">Individual person record, usually linked to an Account. Standard identity/contact-detail fields.</p>
+          <div class="colchips"><span class="colchip">first_name / last_name</span><span class="colchip">designation</span><span class="colchip">department</span><span class="colchip">lead_source</span></div>
+          <div class="cnt">45 columns · Phoenix vs 39 in sanchay-crm</div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">leads</span><span class="badge existing">● in sanchay-crm</span></div>
+          <p class="role">Unqualified inbound enquiry, pre-Account/Contact/Opportunity. Auto-incrementing <code>lead_number</code>; converts into Account/Contact/Opportunity via the relationships above (no single "converted_to" column &mdash; check the junction tables for the resulting links).</p>
+          <div class="colchips"><span class="colchip">status</span><span class="colchip">lead_source</span><span class="colchip">converted</span><span class="colchip">lost_reason</span><span class="colchip">next_followup_date</span></div>
+          <div class="cnt">58 columns · Phoenix vs 51 in sanchay-crm</div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">leads_cstm</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Custom lead fields, heavy on IndiaMART marketplace-enquiry integration.</p>
+          <div class="colchips"><span class="colchip">india_mart_c</span><span class="colchip">indiamart_enquiry_type_c</span><span class="colchip">lead_classification_c</span><span class="colchip">expected_close_date_c</span></div>
+          <div class="cnt">21 columns</div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">opportunities</span><span class="badge existing">● in sanchay-crm</span></div>
+          <p class="role">Sales deal in progress. Standard <code>sales_stage</code>/<code>amount</code>/<code>probability</code> fields, plus a large Autodesk renewal-tracking block used when the opportunity <em>is</em> an Autodesk subscription renewal (see the Autodesk domain below for how this links to <code>autodesk_subscriptions</code>).</p>
+          <div class="colchips"><span class="colchip">sales_stage</span><span class="colchip">amount</span><span class="colchip">probability</span><span class="colchip">expected_closed_date</span><span class="colchip">autodesk_opportunity_number</span><span class="colchip">subscription_end_date</span><span class="colchip">contract_created</span></div>
+          <div class="cnt">77 columns · Phoenix vs 38 in sanchay-crm</div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">quotations</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Formal priced quote, one or more per Opportunity/Account. Carries its own full pricing engine (discount/tax/charges) at the header level, separate from per-line totals on <code>quotation_line_items</code>. <code>quotation_stage</code> tracks its own lifecycle independent of the parent opportunity's <code>sales_stage</code>.</p>
+          <div class="colchips"><span class="colchip">quotation_no</span><span class="colchip">quotation_stage</span><span class="colchip">grand_total</span><span class="colchip">valid_until</span><span class="colchip">lost_reason</span><span class="colchip">revised</span><span class="colchip">final_quotation</span></div>
+          <div class="cnt">98 columns</div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">quotation_line_items</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">One row per priced product line on a quotation, with its own discount/tax/margin calculation and optional subscription term (<code>subscription_period</code>, <code>subscription_quantity</code>) &mdash; this is where Autodesk seat-renewal line pricing lives.</p>
+          <div class="colchips"><span class="colchip">product_id</span><span class="colchip">quantity</span><span class="colchip">price</span><span class="colchip">total</span><span class="colchip">subscription_period</span><span class="colchip">renewed_quantity</span></div>
+          <div class="cnt">74 columns</div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">quotations_cstm / _invoice_no / _work_order_no / _number_max</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Custom fields plus three small sequence/numbering helper tables: auto-incrementing invoice numbers and work-order numbers per quotation, and a branch+year+month counter for generating <code>quotation_no</code>.</p>
+          <div class="colchips"><span class="colchip">work_order_no_c</span><span class="colchip">order_received_date_c</span><span class="colchip">auto_number</span><span class="colchip">branch / year / month / max_number</span></div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">products</span><span class="badge existing">● in sanchay-crm</span></div>
+          <p class="role">Sellable/installed product instance (serialised asset, not the catalog definition &mdash; see <code>product_group_masters</code> for that). Tracks warranty and post-sale maintenance-visit counters, so it's also referenced from the Service/Support domain.</p>
+          <div class="colchips"><span class="colchip">serial_number</span><span class="colchip">product_code</span><span class="colchip">warranty_end_date</span><span class="colchip">product_status</span><span class="colchip">no_of_visit</span></div>
+          <div class="cnt">40 columns · Phoenix vs 30 in sanchay-crm</div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">product_group_masters</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Product catalog grouping (the "master" catalog, distinct from a sold <code>products</code> instance), linked to price books M2M via <code>productgroupmaster_productmaster</code>.</p>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">product_masters_cstm</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Custom pricing fields for the product-master catalog &mdash; MRP, ASP (average selling price), and tax classification.</p>
+          <div class="colchips"><span class="colchip">mrp_c</span><span class="colchip">asp_c</span><span class="colchip">tax_class_c</span></div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">price_books</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Named pricing model (e.g. a discount tier or region-specific book), linked M2M to product masters and to specific accounts.</p>
+          <div class="colchips"><span class="colchip">discount_on</span><span class="colchip">pricing_model</span><span class="colchip">price_range (json)</span></div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">taxes</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Tax rate definitions (e.g. GST slabs) referenced by name from quotation/line-item <code>tax_group</code> fields.</p>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">contracts / contract_settings</span><span class="badge existing">● contracts in sanchay-crm</span></div>
+          <p class="role">Post-sale service contract (AMC). <code>contract_settings</code> is automation config &mdash; whether renewal auto-creates a follow-up ticket/opportunity/PMS-visit ticket, with JSON field-mapping for each.</p>
+          <div class="colchips"><span class="colchip">start_date / end_date</span><span class="colchip">total_contract_value</span><span class="colchip">current_amc</span><span class="colchip">service_status</span></div>
+          <div class="cnt">contracts: 33 columns · Phoenix vs 29 in sanchay-crm</div>
+        </div>
+
+      </div>
+
+      <div class="callout warn">
+        <h4>Not sales orders</h4>
+        <p><code>orders</code> / <code>order_line_items</code> looked like an obvious fit for "Quotations/Orders" reporting, but their actual columns (<code>trade_mark</code>, <code>app_no</code>, <code>opposition_number</code>, <code>judgement</code>, <code>opponent_name</code>) show this is a <strong>Trademark/IP opposition-order tracking module</strong> (this instance also has <code>trade_mark1s</code>, <code>legal_notices</code>, <code>hearings</code> tables) &mdash; unrelated to sales fulfillment. There is no separate "sales order" entity in this schema: order fulfillment is represented by a <code>quotation</code> progressing through <code>quotation_stage</code>, followed by dispatch tracking in <code>inward_outwards</code> (Service/Support domain).</p>
+      </div>
+
+      <h3 class="subhead">Junction / link tables</h3>
+      <p class="subhead-note">Every row below comes straight from the <code>relationships</code> metadata table &mdash; parent module, related module, the actual pivot table, and the exact FK column names to join on.</p>
+      <div class="reftable-wrap">
+        <table class="reftable">
+          <caption>sales pipeline &middot; 21 relationships</caption>
+          <thead><tr><th>Parent → Related</th><th>Pivot table</th><th>FK columns</th><th>Type</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">Contact <span class="arrow">→</span> Lead</td><td class="mono">contact_lead</td><td class="mono dim">contact_id / lead_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Account <span class="arrow">→</span> Lead</td><td class="mono">account_lead</td><td class="mono dim">account_id / lead_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Campaign <span class="arrow">→</span> Lead</td><td class="mono">campaign_lead</td><td class="mono dim">campaign_id / lead_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Account <span class="arrow">→</span> Contact</td><td class="mono">account_contact</td><td class="mono dim">account_id / contact_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Contact <span class="arrow">→</span> Account</td><td class="mono">contact_account</td><td class="mono dim">contact_id / account_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Account <span class="arrow">→</span> Opportunity</td><td class="mono">account_opportunity</td><td class="mono dim">account_id / opportunity_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Account <span class="arrow">→</span> Opportunity <em>(2nd link)</em></td><td class="mono">account_opportunity_1</td><td class="mono dim">account_id_1 / opportunity_id_1</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Contact <span class="arrow">→</span> Opportunity</td><td class="mono">contact_opportunity</td><td class="mono dim">contact_id / opportunity_id</td><td><span class="m2m">M:N</span></td></tr>
+            <tr><td class="mono">Opportunity <span class="arrow">→</span> Lead</td><td class="mono">opportunity_lead</td><td class="mono dim">opportunity_id / lead_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Campaign <span class="arrow">→</span> Opportunity</td><td class="mono">campaign_opportunity</td><td class="mono dim">campaign_id / opportunity_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Account <span class="arrow">→</span> Quotation</td><td class="mono">account_quotation</td><td class="mono dim">account_id / quotation_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Opportunity <span class="arrow">→</span> Quotation</td><td class="mono">opportunity_quotation</td><td class="mono dim">opportunity_id / quotation_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Quotation <span class="arrow">→</span> User</td><td class="mono">user_quotation</td><td class="mono dim">user_id / quotation_id</td><td><span class="o2m">1:1</span></td></tr>
+            <tr><td class="mono">Quotation <span class="arrow">→</span> QuotationLineItem</td><td class="mono">quotation_quotationlineitem</td><td class="mono dim">quotation_id / quotationlineitem_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Opportunity <span class="arrow">→</span> QuotationLineItem</td><td class="mono">opportunity_quotationlineitem</td><td class="mono dim">opportunity_id / quotationlineitem_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Opportunity <span class="arrow">→</span> Product</td><td class="mono">opportunity_product</td><td class="mono dim">opportunity_id / product_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Quotation <span class="arrow">→</span> Product</td><td class="mono">quotation_product</td><td class="mono dim">quotation_id / product_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Account <span class="arrow">→</span> Product</td><td class="mono">account_product</td><td class="mono dim">account_id / product_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Lead <span class="arrow">→</span> Product</td><td class="mono">lead_product</td><td class="mono dim">lead_id / product_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">User <span class="arrow">→</span> Product</td><td class="mono">user_product</td><td class="mono dim">user_id / product_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Account <span class="arrow">→</span> Contract</td><td class="mono">account_contract</td><td class="mono dim">account_id / contract_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Opportunity <span class="arrow">→</span> Contract</td><td class="mono">opportunity_contract</td><td class="mono dim">opportunity_id / Contract_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Contract <span class="arrow">→</span> Product</td><td class="mono">contract_product</td><td class="mono dim">contract_id / product_id</td><td><span class="m2m">M:N</span></td></tr>
+            <tr><td class="mono">PriceBook <span class="arrow">→</span> Account</td><td class="mono">pricebook_account</td><td class="mono dim">pricebook_id / account_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">PriceBook <span class="arrow">→</span> ProductMaster</td><td class="mono">pricebook_productmaster</td><td class="mono dim">pricebook_id / productmaster_id</td><td><span class="m2m">M:N</span></td></tr>
+            <tr><td class="mono">ProductGroupMaster <span class="arrow">→</span> ProductMaster</td><td class="mono">productgroupmaster_productmaster</td><td class="mono dim">productgroupmaster_id / productmaster_id</td><td><span class="m2m">M:N</span></td></tr>
+            <tr><td class="mono">Account <span class="arrow">→</span> Account <em>(parent/child)</em></td><td class="mono">account_account</td><td class="mono dim">account_id / account_id_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Account <span class="arrow">→</span> User</td><td class="mono">account_user</td><td class="mono dim">account_id / user_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Account / Opportunity <span class="arrow">→</span> PaymentDetail</td><td class="mono">account_payment_detail / opportunity_payment_detail</td><td class="mono dim">account_id / opportunity_id + payment_detail_id</td><td><span class="o2m">1:M</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ================= AUTODESK ================= -->
+    <section id="autodesk" class="domain">
+      <div class="domain-head">
+        <span class="tag-swatch" style="background:var(--autodesk)"></span>
+        <h2>Autodesk Subscription &amp; Renewal</h2>
+      </div>
+      <p class="domain-intro">This instance is an Autodesk reseller/CSN partner, syncing subscription, opportunity, seat-usage, and adoption/retention health data from Autodesk's partner API into a parallel set of tables, cross-linked to the standard Account/Opportunity pipeline. Column names keep Autodesk's own camelCase (<code>subscriptionReferenceNumber</code>, <code>endCustomer_*</code>) rather than the app's usual snake_case &mdash; they're synced as-is from the partner feed.</p>
+
+      <div class="diagram-card">
+        <div class="cap">1 of 2 &middot; core CRM ↔ Autodesk linkage</div>
+        <pre class="mermaid">
+%%{init: {"flowchart": {"useMaxWidth": false, "nodeSpacing": 55, "rankSpacing": 75, "curve": "basis"}}}%%
+graph TD
+  Account -->|account_autodesk_subscriptions| AutodeskSubscription
+  Account -->|account_autodesk_opportunity| AutodeskOpportunity
+  Account -->|account_autodesk_usage| AutodeskUsage
+  Account -->|account_autodesk_team M2M| AutodeskTeam
+  Account -->|account_autodesk_insight_metrics| AutodeskInsightMetric
+  Opportunity -->|opportunity_autodesk_subscriptions| AutodeskSubscription
+  Agreement -->|agreement_autodesk_subscriptions| AutodeskSubscription
+        </pre>
+      </div>
+
+      <div class="diagram-card">
+        <div class="cap">2 of 2 &middot; within the Autodesk feed &mdash; dotted edges are one-way staging imports, not FK relationships</div>
+        <pre class="mermaid">
+%%{init: {"flowchart": {"useMaxWidth": false, "nodeSpacing": 55, "rankSpacing": 75, "curve": "basis"}}}%%
+graph TD
+  AutodeskOpportunity -->|autodesk_opportunity_autodesk_subscriptions| AutodeskSubscription
+  AutodeskTeam -->|autodesk_team_autodesk_subscription M2M| AutodeskSubscription
+  AutodeskTeam -->|autodesk_team_autodesk_usage| AutodeskUsage
+  AutodeskTeam -->|autodesk_team_autodesk_insight_metrics| AutodeskInsightMetric
+  AutodeskSubscription -->|autodesk_subscription_autodesk_insight_metrics| AutodeskInsightMetric
+  ExportSubscriptions -.staging feed.-> AutodeskSubscription
+  ExportAccounts -.staging feed.-> Account
+        </pre>
+      </div>
+
+      <h3 class="subhead">Core tables</h3>
+      <div class="card-grid">
+
+        <div class="tcard">
+          <div class="head"><span class="tname">autodesks</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Connector/integration config &mdash; API credentials and per-tenant sync toggles for the Autodesk partner feed (which record types to pull, whether to auto-create accounts, default record owner). One row per configured connection, not per business record.</p>
+          <div class="colchips"><span class="colchip">consumer_key/secret</span><span class="colchip">export_get_subscription</span><span class="colchip">get_insight_matrix</span><span class="colchip">export_usage</span></div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">autodesk_subscriptions</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">The core renewal record: one Autodesk subscription/seat pool per row, with full contract term, licensing model, and adoption/retention health scoring (<code>ews_*</code> fields = Autodesk's Engagement &amp; Well-being Score data). This is what a "renewals due" report queries.</p>
+          <div class="colchips"><span class="colchip">subscriptionStatus</span><span class="colchip">startDate / endDate</span><span class="colchip">contract_endDate</span><span class="colchip">seats / quantity</span><span class="colchip">ews_retentionHealth_score</span><span class="colchip">ews_retentionHealth_riskBand</span></div>
+          <div class="cnt">144 columns &mdash; the widest table in scope</div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">autodesk_opportunities</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Autodesk's own opportunity record (renewal/upsell deal as tracked on Autodesk's side), distinct from the CRM's native <code>opportunities</code> table. <code>relate_deal</code> links back to a native Opportunity when one exists.</p>
+          <div class="colchips"><span class="colchip">opportunity_type</span><span class="colchip">subscription_end_date</span><span class="colchip">total_renewed_quantity</span><span class="colchip">relate_deal</span></div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">autodesk_insight_metrics</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Monthly seat-utilization snapshot per subscription/team (<code>year_month</code> grain): seats purchased vs. assigned vs. actually used, plus a computed risk/engagement category. Feeds usage-based renewal-risk reporting.</p>
+          <div class="colchips"><span class="colchip">seats_purchased</span><span class="colchip">seats_in_use</span><span class="colchip">utilisation_rate</span><span class="colchip">risk_category</span><span class="colchip">year_month</span></div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">autodesk_teams</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">An Autodesk "Team" seat/token pool (Flex tokens, premium seats) associated with an account, separate from individual subscriptions.</p>
+          <div class="colchips"><span class="colchip">totalSeats</span><span class="colchip">tokens_purchased</span><span class="colchip">token_balance</span><span class="colchip">flex_latest_end_date</span></div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">autodesk_usages</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Per-user, per-feature usage event/log line, rolled up into <code>autodesk_insight_metrics</code>.</p>
+          <div class="colchips"><span class="colchip">usage_type</span><span class="colchip">usage_date</span><span class="colchip">user_id</span><span class="colchip">feature_id</span></div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">agreement_autodesk_subscriptions</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Pure pivot linking a generic <code>Agreement</code> module to Autodesk subscriptions &mdash; no extra columns beyond the two FKs.</p>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">export_accounts / export_subscriptions / export_autodesk_usages</span><span class="badge new">Phoenix only</span></div>
+          <p class="role"><strong>Raw staging tables</strong> &mdash; the unmodified payload landed from the Autodesk partner API before it's merged into <code>accounts</code>/<code>autodesk_subscriptions</code>/<code>autodesk_usages</code>. Not linked via the relationships framework; not the tables to report against once data has synced.</p>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">autodesk_export_account_status / _subscription_status</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Sync-job run log for the export/staging pull above (job id, OAuth token, status, timestamp) &mdash; operational, not business data.</p>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">autodesks_audit</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Field-level change history for the <code>autodesks</code> connector config (standard <code>_audit</code> pattern, see Overview).</p>
+        </div>
+
+      </div>
+
+      <h3 class="subhead">Junction tables</h3>
+      <div class="reftable-wrap">
+        <table class="reftable">
+          <caption>autodesk domain &middot; 7 relationships (from relationships.sql)</caption>
+          <thead><tr><th>Parent → Related</th><th>Pivot table</th><th>FK columns</th><th>Type</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">Account <span class="arrow">→</span> AutodeskSubscription</td><td class="mono">account_autodesk_subscriptions</td><td class="mono dim">account_id / autodesk_subscription_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Account <span class="arrow">→</span> AutodeskOpportunity</td><td class="mono">account_autodesk_opportunity</td><td class="mono dim">account_id / autodesk_opportunity_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Account <span class="arrow">→</span> AutodeskUsage</td><td class="mono">account_autodesk_usage</td><td class="mono dim">account_id / autodesk_usage_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Account <span class="arrow">→</span> AutodeskTeam</td><td class="mono">account_autodesk_team</td><td class="mono dim">account_id / autodesk_team_id</td><td><span class="m2m">M:N</span></td></tr>
+            <tr><td class="mono">Account <span class="arrow">→</span> AutodeskInsightMetric</td><td class="mono">account_autodesk_insight_metrics</td><td class="mono dim">account_id / autodesk_insight_metric_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Opportunity <span class="arrow">→</span> AutodeskSubscription</td><td class="mono">opportunity_autodesk_subscriptions</td><td class="mono dim">opportunity_id / autodesk_subscription_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Agreement <span class="arrow">→</span> AutodeskSubscription</td><td class="mono">agreement_autodesk_subscriptions</td><td class="mono dim">agreement_id / autodesk_subscription_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">AutodeskOpportunity <span class="arrow">→</span> AutodeskSubscription</td><td class="mono">autodesk_opportunity_autodesk_subscriptions</td><td class="mono dim">autodesk_opportunity_id / autodesk_subscription_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">AutodeskTeam <span class="arrow">→</span> AutodeskSubscription</td><td class="mono">autodesk_team_autodesk_subscription</td><td class="mono dim">autodesk_team_id / autodesk_subscription_id</td><td><span class="m2m">M:N</span></td></tr>
+            <tr><td class="mono">AutodeskTeam <span class="arrow">→</span> AutodeskUsage</td><td class="mono">autodesk_team_autodesk_usage</td><td class="mono dim">autodesk_team_id / autodesk_usage_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">AutodeskTeam <span class="arrow">→</span> AutodeskInsightMetric</td><td class="mono">autodesk_team_autodesk_insight_metrics</td><td class="mono dim">autodesk_team_id / autodesk_insight_metric_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">AutodeskSubscription <span class="arrow">→</span> AutodeskInsightMetric</td><td class="mono">autodesk_subscription_autodesk_insight_metrics</td><td class="mono dim">autodesk_subscription_id / autodesk_insight_metric_id</td><td><span class="o2m">1:M</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout">
+        <h4>For a renewal-due report</h4>
+        <p>Start from <code>autodesk_subscriptions</code> filtered on <code>endDate</code>/<code>contract_endDate</code>, join to <code>account_autodesk_subscriptions</code> → <code>accounts</code> for the customer, and optionally to <code>autodesk_insight_metrics</code> (latest <code>year_month</code>) for utilisation/risk context. Join to <code>opportunity_autodesk_subscriptions</code> → <code>opportunities</code> only if you need to check whether a renewal deal has already been opened.</p>
+      </div>
+    </section>
+
+    <!-- ================= SERVICE / SUPPORT ================= -->
+    <section id="support" class="domain">
+      <div class="domain-head">
+        <span class="tag-swatch" style="background:var(--support)"></span>
+        <h2>Service &amp; Support</h2>
+      </div>
+      <p class="domain-intro">Ticket → optional RMA → Inward/Outward dispatch, with a config-driven SLA/TAT/Escalation engine layered across modules rather than hard-wired to any one table.</p>
+
+      <div class="diagram-card">
+        <div class="cap">1 of 3 &middot; ticket &amp; RMA</div>
+        <pre class="mermaid">
+%%{init: {"flowchart": {"useMaxWidth": false, "nodeSpacing": 55, "rankSpacing": 75, "curve": "basis"}}}%%
+graph TD
+  Account -->|account_ticket| Ticket
+  Contact -->|contact_ticket| Ticket
+  Contract -->|contract_ticket| Ticket
+  Product -->|product_ticket| Ticket
+  Ticket -->|ticket_error_code| ErrorCode
+  Ticket -->|ticket_spare_part| SparePart
+  Ticket -->|ticket_rma| Rma
+  Account -->|account_rma| Rma
+  Product -->|product_rma| Rma
+        </pre>
+      </div>
+
+      <div class="diagram-card">
+        <div class="cap">2 of 3 &middot; dispatch (inward/outward)</div>
+        <pre class="mermaid">
+%%{init: {"flowchart": {"useMaxWidth": false, "nodeSpacing": 55, "rankSpacing": 75, "curve": "basis"}}}%%
+graph TD
+  Rma -->|rma_inward_outward| InwardOutward
+  Account -->|account_inward_outward| InwardOutward
+  Quotation -->|quotation_inward_outward| InwardOutward
+  InwardOutward -->|inwardoutward_product| Product
+        </pre>
+      </div>
+
+      <div class="diagram-card">
+        <div class="cap">3 of 3 &middot; SLA/TAT/escalation engine &mdash; dotted, config-driven, not static FKs (see callout below)</div>
+        <pre class="mermaid">
+%%{init: {"flowchart": {"useMaxWidth": false, "nodeSpacing": 55, "rankSpacing": 75, "curve": "basis"}}}%%
+graph LR
+  SLA -.config by module_name.-> Ticket
+  TAT -.config by module_name.-> Ticket
+  Escalation -.config by module_name.-> Ticket
+        </pre>
+      </div>
+
+      <h3 class="subhead">Core tables</h3>
+      <div class="card-grid">
+
+        <div class="tcard">
+          <div class="head"><span class="tname">tickets</span><span class="badge existing">● in sanchay-crm</span></div>
+          <p class="role">Support case. Tracks full case-cost roll-up (employee + spare + other = total cost) and first-response/SLA timestamps directly on the row, alongside the usual status/priority/resolution fields.</p>
+          <div class="colchips"><span class="colchip">ticket_number</span><span class="colchip">status</span><span class="colchip">priority</span><span class="colchip">due_date</span><span class="colchip">first_response_date</span><span class="colchip">total_cost</span><span class="colchip">payment_status</span></div>
+          <div class="cnt">69 columns · Phoenix vs 60 in sanchay-crm</div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">tickets_cstm</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Custom fields &mdash; mostly product-specific fault checklists (e.g. medical-equipment field names like <code>ncpap_c</code>, <code>bws_c</code>) plus feedback/satisfaction tracking.</p>
+          <div class="colchips"><span class="colchip">satisfaction_level_c</span><span class="colchip">nature_of_call_c</span><span class="colchip">call_status_c</span><span class="colchip">total_visits_c</span></div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">error_codes</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Lookup of standardised fault/error codes per product model, linked to tickets via <code>ticket_error_code</code> for fault-code frequency reporting.</p>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">spare_parts / spares / spare_requirements</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Spare-parts catalog (<code>spare_parts</code>, with SAP material number and standard price) and requirement/consumption tracking. <code>spare_parts</code> is the master; <code>spares</code>/<code>spare_requirements</code> look like lighter duplicate/legacy catalog tables &mdash; check <code>relationships</code> or the live UI before choosing which one a given report should read from.</p>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">rmas</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Return-merchandise-authorization case: tracks whether material was replaced or repaired, standby-unit loaner status, and the receive/dispatch dates to/from the customer, vendor, or service center.</p>
+          <div class="colchips"><span class="colchip">rma_status</span><span class="colchip">material_replaced</span><span class="colchip">material_repaired</span><span class="colchip">standby_sent_to_customer</span></div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">inward_outwards / inward_outwards_cstm</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Physical goods movement record (courier docket, service center/vendor, expected vs. actual delivery date) &mdash; the actual "is this order shipped" tracking, whether tied to an RMA, a quotation, or a direct account dispatch.</p>
+          <div class="colchips"><span class="colchip">inward_outward_type</span><span class="colchip">inward_outward_status</span><span class="colchip">docket_no</span><span class="colchip">expected_date / delivery_date</span></div>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">slas</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">SLA <em>rule definition</em>, not a per-record instance &mdash; scoped by <code>module_name</code> (e.g. "Ticket"), defining what field triggers the clock, when it starts/stops/pauses, and against which business-hours calendar.</p>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">sla_switch_logs</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Log of SLA state transitions per record: <code>module_name</code> + <code>module_id</code> identify the ticket/record, <code>sla_id</code> the rule, <code>trigger_value</code> what fired it.</p>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">tats / tat_details</span><span class="badge new">Phoenix only</span></div>
+          <p class="role"><code>tats</code> is the TAT (turn-around-time) rule definition, same <code>module_name</code>-scoped pattern as SLA. <code>tat_details</code> logs each status change's duration (old status → new status, duration in days/hours/minutes) but its dump carries no visible FK back to the parent record &mdash; see callout below.</p>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">escalation_details</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Escalation rule/event: who to escalate to, trigger field, and duration threshold. Uses <code>parent_type</code> (module name) but likewise has no plain <code>parent_id</code> column in the dump.</p>
+        </div>
+
+        <div class="tcard">
+          <div class="head"><span class="tname">eta_configurations / active_eta</span><span class="badge new">Phoenix only</span></div>
+          <p class="role">Feature-flag style ETA (estimated time of arrival/resolution) config, plus a per-user "active ETA" JSON blob &mdash; supporting data for whatever ETA display logic runs client-side, not a reportable fact table.</p>
+        </div>
+
+      </div>
+
+      <h3 class="subhead">Junction tables</h3>
+      <div class="reftable-wrap">
+        <table class="reftable">
+          <caption>service/support domain &middot; 13 relationships</caption>
+          <thead><tr><th>Parent → Related</th><th>Pivot table</th><th>FK columns</th><th>Type</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">Account <span class="arrow">→</span> Ticket</td><td class="mono">account_ticket</td><td class="mono dim">account_id / ticket_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Contact <span class="arrow">→</span> Ticket</td><td class="mono">contact_ticket</td><td class="mono dim">contact_id / ticket_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Contract <span class="arrow">→</span> Ticket</td><td class="mono">contract_ticket</td><td class="mono dim">contract_id / ticket_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Product <span class="arrow">→</span> Ticket</td><td class="mono">product_ticket</td><td class="mono dim">product_id / ticket_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Product <span class="arrow">→</span> Ticket <em>(2nd link)</em></td><td class="mono">product_ticket_1</td><td class="mono dim">product_id_1 / ticket_id_1</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Ticket <span class="arrow">→</span> ErrorCode</td><td class="mono">ticket_error_code</td><td class="mono dim">ticket_id / error_code_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Ticket <span class="arrow">→</span> SparePart</td><td class="mono">ticket_spare_part</td><td class="mono dim">ticket_id / spare_part_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Ticket <span class="arrow">→</span> Rma</td><td class="mono">ticket_rma</td><td class="mono dim">ticket_id / rma_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Account <span class="arrow">→</span> Rma <em>(×3 links)</em></td><td class="mono">account_rma, _1, _2</td><td class="mono dim">account_id(_N) / rma_id(_N)</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Product <span class="arrow">→</span> Rma <em>(×3 links)</em></td><td class="mono">product_rma, _1, _2</td><td class="mono dim">product_id(_N) / rma_id(_N)</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Rma <span class="arrow">→</span> InwardOutward</td><td class="mono">rma_inward_outward</td><td class="mono dim">rma_id / inward_outward_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Account <span class="arrow">→</span> InwardOutward <em>(×4 links)</em></td><td class="mono">account_inward_outward, _1, _2, _3</td><td class="mono dim">account_id(_N) / inward_outward_id(_N)</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">Quotation <span class="arrow">→</span> InwardOutward</td><td class="mono">quotation_inward_outward</td><td class="mono dim">quotation_id / inward_outward_id</td><td><span class="o2m">1:M</span></td></tr>
+            <tr><td class="mono">InwardOutward <span class="arrow">→</span> Product</td><td class="mono">inwardoutward_product</td><td class="mono dim">inwardoutward_id / product_id</td><td><span class="o2m">1:M</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <h4>SLA / TAT / Escalation tables don't carry a static FK</h4>
+        <p>Unlike every other table in this reference, <code>tats</code>, <code>slas</code>, <code>tat_details</code>, <code>escalation_details</code>, and <code>sla_switch_logs</code> never appear in <code>relationships.sql</code> &mdash; they're not wired through Studio's module-relationship framework at all. They're scoped generically by a <code>module_name</code> string (e.g. <code>"Ticket"</code>), and <code>sla_switch_logs.module_id</code> is the only table here that stores an actual record id to join on (as a plain, un-typed varchar &mdash; cast when joining to <code>tickets.id</code>). <code>tat_details</code> and <code>escalation_details</code> have <strong>no visible id column back to the owning record in the schema dump</strong>; that link is built at query time by application code (see <code>app/Services/Sla/DynamicRelationship.php</code> and <code>app/Traits/Relation.php</code> in this repo, which implement the same engine). If you need a ticket-level SLA/TAT report, treat this as the one area to verify against the running app rather than the schema alone.</p>
+      </div>
+    </section>
+
+    <section id="shared-core">
+      <div class="domain-head"><h2>Shared-core column deltas</h2></div>
+      <p class="domain-intro">These tables exist in both databases under the same name. Phoenix's versions are consistently wider &mdash; the extra columns are almost entirely the Tally-accounting and Autodesk-sync blocks documented above, plus a handful of extra custom fields. None of the base columns you already query in <code>sanchay-crm</code> appear to have been removed or renamed in Phoenix.</p>
+      <div class="reftable-wrap">
+        <table class="reftable">
+          <thead><tr><th>Table</th><th>Columns in Phoenix UAT</th><th>Columns in sanchay-crm</th><th>Delta</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">accounts</td><td class="mono">123</td><td class="mono dim">74</td><td class="mono dim">+49 (tally_* / atd_*)</td></tr>
+            <tr><td class="mono">contacts</td><td class="mono">45</td><td class="mono dim">39</td><td class="mono dim">+6</td></tr>
+            <tr><td class="mono">leads</td><td class="mono">58</td><td class="mono dim">51</td><td class="mono dim">+7</td></tr>
+            <tr><td class="mono">opportunities</td><td class="mono">77</td><td class="mono dim">38</td><td class="mono dim">+39 (autodesk_* block)</td></tr>
+            <tr><td class="mono">tickets</td><td class="mono">69</td><td class="mono dim">60</td><td class="mono dim">+9</td></tr>
+            <tr><td class="mono">products</td><td class="mono">40</td><td class="mono dim">30</td><td class="mono dim">+10</td></tr>
+            <tr><td class="mono">contracts</td><td class="mono">33</td><td class="mono dim">29</td><td class="mono dim">+4</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<footer>
+  <div class="wrap">
+    <div><strong>Source:</strong> <code>Phoenix UAT schema.zip</code>, a schema-only (no data) MySQL export &mdash; six files: main schema (509 <code>CREATE TABLE</code>), plus <code>field_defs</code>, <code>relationships</code>, <code>sub_panels</code>, <code>layout_defs</code>, <code>langtranslations</code> metadata dumps.</div>
+    <div><strong>Method:</strong> parsed directly from the raw <code>.sql</code> files (no database import) &mdash; column definitions from <code>CREATE TABLE</code> statements, join graph from the <code>relationships</code> table's INSERT rows.</div>
+    <div><strong>Cross-check:</strong> shared-table column counts queried live from the <code>sanchay-crm</code> MySQL database.</div>
+    <div style="margin-top:8px;">Not covered here: ~230 other Phoenix-only tables (Tally accounting sync, attendance/HR, IVR/telephony, campaigns, imports, security/compliance) &mdash; ask if one of those needs the same treatment.</div>
+  </div>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+  mermaid.initialize({
+    startOnLoad: true,
+    theme: window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'default'
+  });
+</script>

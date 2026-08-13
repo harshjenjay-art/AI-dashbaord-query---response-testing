@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sangam CRM — Sales Process (v1.4)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#F7F7F4; --card:#FFFFFF; --ink:#16181D; --ink-soft:#4A4F58;
+    --line:#E4E3DD; --line-soft:#EFEEE9;
+    --brand:#2D6A5A; --brand-ink:#1E4C40;
+    --won:#2E7D5B; --lost:#B44A3C; --active:#C98A2B; --dead:#9AA0A8; --blue:#2C5A72;
+    --won-bg:#E7F1EB; --lost-bg:#F6E7E4; --active-bg:#F7EEDC; --dead-bg:#ECEDEF; --blue-bg:#E5EEF2;
+    --mono:'JetBrains Mono',ui-monospace,monospace;
+    --disp:'Space Grotesk',system-ui,sans-serif;
+    --body:'Inter',system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:960px;margin:0 auto;padding:0 28px}
+
+  header.top{border-bottom:2px solid var(--ink);margin-top:40px}
+  .eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--brand);font-weight:600}
+  h1{font-family:var(--disp);font-weight:700;font-size:clamp(30px,5vw,46px);line-height:1.05;letter-spacing:-.02em;margin:10px 0 6px}
+  .subtitle{color:var(--ink-soft);font-size:16px;max-width:62ch;margin-bottom:18px}
+  .meta{display:flex;flex-wrap:wrap;gap:8px 20px;font-family:var(--mono);font-size:11.5px;color:var(--ink-soft);padding:12px 0 16px}
+  .meta b{color:var(--ink);font-weight:600}
+  .vtag{display:inline-block;background:var(--ink);color:var(--paper);font-family:var(--mono);font-size:11px;font-weight:600;padding:3px 8px;border-radius:3px;letter-spacing:.04em}
+
+  section{padding:38px 0;border-bottom:1px solid var(--line)}
+  .sec-head{display:flex;align-items:baseline;gap:14px;margin-bottom:6px}
+  .sec-num{font-family:var(--mono);font-size:12px;color:var(--brand);font-weight:600;padding-top:3px}
+  h2{font-family:var(--disp);font-weight:600;font-size:23px;letter-spacing:-.01em;margin:0}
+  h3{font-family:var(--disp);font-weight:600;font-size:16px;margin:26px 0 8px}
+  p{margin:10px 0}
+  .lead-p{font-size:16px;color:var(--ink)}
+  .muted{color:var(--ink-soft)}
+  .term{font-family:var(--mono);font-size:.9em;background:var(--line-soft);padding:1px 5px;border-radius:3px}
+
+  .why{border-left:3px solid var(--brand);background:#fff;padding:12px 16px;margin:14px 0;border-radius:0 6px 6px 0}
+  .why .lbl{font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--brand);font-weight:600}
+
+  .flow{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:22px 18px;margin:18px 0;overflow-x:auto}
+  .flow-row{display:flex;align-items:stretch;gap:0;min-width:640px}
+  .node{flex:1;text-align:center;padding:0 4px;position:relative}
+  .node .box{border:1.5px solid var(--brand);background:#fff;border-radius:8px;padding:10px 6px}
+  .node .nm{font-family:var(--disp);font-weight:600;font-size:13.5px;color:var(--brand-ink)}
+  .node .sub{font-family:var(--mono);font-size:10px;color:var(--ink-soft);margin-top:2px}
+  .node .cnt{font-family:var(--mono);font-size:15px;font-weight:600;margin-top:6px}
+  .node .cntlbl{font-family:var(--mono);font-size:9px;color:var(--ink-soft)}
+  .arrow{display:flex;align-items:center;color:var(--brand);font-size:18px;padding:0 2px;font-weight:700}
+  .hub{margin-top:14px;text-align:center;font-family:var(--mono);font-size:11px;color:var(--ink-soft)}
+  .hub b{color:var(--brand-ink)}
+  .loop{margin-top:10px;text-align:center;font-family:var(--mono);font-size:11px;color:var(--blue);background:var(--blue-bg);border-radius:6px;padding:8px 10px}
+  .loop b{color:#1d4356}
+
+  .funnel{margin:16px 0}
+  .fstage{margin:10px 0}
+  .fstage .top{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;margin-bottom:4px}
+  .fstage .nm{font-weight:600}
+  .fstage .val{font-family:var(--mono);font-size:12.5px;color:var(--ink-soft)}
+  .bar{height:26px;border-radius:5px;background:var(--line-soft);overflow:hidden;display:flex}
+  .seg{height:100%;display:flex;align-items:center;padding-left:8px;color:#fff;font-family:var(--mono);font-size:11px;font-weight:600;white-space:nowrap}
+  .seg.won{background:var(--won)} .seg.lost{background:var(--lost)} .seg.active{background:var(--active)} .seg.dead{background:var(--dead)} .seg.blue{background:var(--blue)} .seg.brand{background:var(--brand)}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;font-family:var(--mono);font-size:11px;color:var(--ink-soft);margin-top:12px}
+  .legend span{display:inline-flex;align-items:center;gap:5px}
+  .dot{width:10px;height:10px;border-radius:2px;display:inline-block}
+  .dot.won{background:var(--won)} .dot.lost{background:var(--lost)} .dot.active{background:var(--active)} .dot.dead{background:var(--dead)} .dot.blue{background:var(--blue)} .dot.brand{background:var(--brand)}
+
+  table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13.5px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+  th{font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft);font-weight:600;border-bottom:1.5px solid var(--ink)}
+  td.num,th.num{text-align:right;font-family:var(--mono)}
+  th.hl,td.hl{background:var(--won-bg)}
+  tbody tr:hover{background:#fff}
+  .pill{font-family:var(--mono);font-size:11px;font-weight:600;padding:2px 7px;border-radius:20px}
+  .pill.won{background:var(--won-bg);color:var(--won)} .pill.lost{background:var(--lost-bg);color:var(--lost)}
+  .pill.active{background:var(--active-bg);color:#8a5e17} .pill.dead{background:var(--dead-bg);color:#5f6570}
+  .pill.ok{background:var(--won-bg);color:var(--won)}
+
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:14px}
+  .stat .n{font-family:var(--mono);font-size:24px;font-weight:600;letter-spacing:-.02em}
+  .stat .l{font-size:11.5px;color:var(--ink-soft);margin-top:2px;line-height:1.35}
+  .stat .k{font-family:var(--mono);font-size:10px;color:var(--brand);text-transform:uppercase;letter-spacing:.1em;margin-bottom:6px}
+
+  .flag{display:flex;gap:11px;background:#fff;border:1px solid var(--line);border-left:3px solid var(--active);border-radius:0 7px 7px 0;padding:12px 15px;margin:12px 0}
+  .flag .ic{font-family:var(--mono);font-weight:700;color:var(--active);font-size:13px}
+  .flag.infer{border-left-color:var(--brand)} .flag.infer .ic{color:var(--brand)}
+  .flag.big{border-left-color:var(--won);background:var(--won-bg)} .flag.big .ic{color:var(--won)}
+  .flag.open{border-left-color:var(--lost)} .flag.open .ic{color:var(--lost)}
+  .flag .t{font-weight:600;font-size:13.5px}
+  .flag .d{font-size:13px;color:var(--ink-soft);margin-top:2px}
+
+  .roles{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}
+  .role{flex:1;min-width:220px;background:#fff;border:1px solid var(--line);border-radius:9px;padding:12px 14px}
+  .role .who{font-family:var(--disp);font-weight:600;font-size:14px;color:var(--brand-ink)}
+  .role .does{font-size:13px;color:var(--ink-soft);margin-top:3px}
+
+  ul.tight{margin:10px 0;padding-left:20px} ul.tight li{margin:5px 0}
+
+  footer{padding:34px 0 60px}
+  .chg{font-family:var(--mono);font-size:12px}
+  .chg td,.chg th{padding:6px 10px}
+
+  @media (max-width:680px){ .stats{grid-template-columns:repeat(2,1fr)} .wrap{padding:0 18px} }
+  @media print{ body{background:#fff} .flow,.stat,.flag,.why,.role{break-inside:avoid} section{break-inside:avoid-page} a{text-decoration:none;color:inherit} }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+<header class="top">
+  <div class="eyebrow">Enjay IT Solutions · Business Process Document</div>
+  <h1>The Sangam CRM<br>Sales Process</h1>
+  <p class="subtitle">How Enjay moves a contact from first touch to a live, paid subscription — read through rolling activity windows and verified with the sales team.</p>
+  <div class="meta">
+    <span><span class="vtag">v1.4</span></span>
+    <span><b>Scope</b> Sales process only</span>
+    <span><b>Date</b> 07 Aug 2026</span>
+    <span><b>Source</b> API export + sales-team review</span>
+    <span><b>Windows</b> 30d · 6m · 12m · 24m (by creation date)</span>
+    <span><b>Baseline</b> 24m</span>
+  </div>
+</header>
+
+<!-- 0 METHOD -->
+<section id="method">
+  <div class="sec-head"><span class="sec-num">00</span><h2>The lens &amp; what's now confirmed</h2></div>
+  <p class="lead-p">Counts are read through four rolling windows (last 30d / 6m / 12m / 24m) by record <b>creation date</b>; <b>24 months is the baseline</b>, 30 days is provisional (§8). This version folds in the sales team's answers, so most of what was inferred is now <b>confirmed</b>.</p>
+  <div class="why"><div class="lbl">Confirmed this round</div>Opportunity stage order · what "Closed Won" means · the renewal-led model and its mechanism · that quoting is optional by design · roles · Won Discontinued (post-win churn with refund) · the full partner referral &amp; commission loop.</div>
+</section>
+
+<!-- 1 SUMMARY -->
+<section id="summary">
+  <div class="sec-head"><span class="sec-num">01</span><h2>What this process is</h2></div>
+  <p class="lead-p">Enjay is a <b>multi-product cloud &amp; SaaS reseller</b>. It sells subscriptions — led by <b>Tally on Cloud</b>, plus its own product suite (Sangam CRM, Sanchay, Saransh, Sarathi, Sandesh, and more) — then renews them every term. The process is the handoff of a record across <span class="term">Lead → Opportunity → Quotation → Contract</span>, anchored to a customer <span class="term">Account</span>, with a <b>renewal loop</b> that regenerates deals automatically each cycle.</p>
+
+  <div class="stats">
+    <div class="stat"><div class="k">Won deals · 24m</div><div class="n">15,433</div><div class="l">Opportunities won (→ a contract created)</div></div>
+    <div class="stat"><div class="k">Win rate · 24m</div><div class="n">81.8%</div><div class="l">Of opportunities that reached a decision</div></div>
+    <div class="stat"><div class="k">Renewal deals</div><div class="n">52%</div><div class="l">Of all opportunities are renewals</div></div>
+    <div class="stat"><div class="k">Tally on Cloud</div><div class="n">79%</div><div class="l">Of deal volume is this one product</div></div>
+  </div>
+
+  <div class="flag big"><span class="ic">★</span><div><div class="t">Confirmed: this is a renewal &amp; expansion engine, not a new-logo business</div><div class="d">Of 19,676 deals in 24m — <b>52% Renewal, 39% New, 8% Additional Users, 0.5% Customization</b>. When a subscription term ends, the CRM <b>auto-creates a renewal opportunity</b>, which is why deal volume dwarfs the ~93 brand-new accounts opened in the same period. New-logo acquisition is the small end of a large recurring base.</div></div></div>
+</section>
+
+<!-- 2 THE FLOW -->
+<section id="flow">
+  <div class="sec-head"><span class="sec-num">02</span><h2>The pipeline, module by module</h2></div>
+  <p>The verified relationship map (157 FK links) confirms a single spine. Counts are records <b>created in the last 24 months</b>.</p>
+
+  <div class="flow">
+    <div class="flow-row">
+      <div class="node"><div class="box"><div class="nm">Prospect</div><div class="sub">pre-lead / raw list</div><div class="cnt">3,207</div><div class="cntlbl">24m</div></div></div>
+      <div class="arrow">→</div>
+      <div class="node"><div class="box"><div class="nm">Lead</div><div class="sub">qualify intent</div><div class="cnt">20,909</div><div class="cntlbl">24m</div></div></div>
+      <div class="arrow">→</div>
+      <div class="node"><div class="box"><div class="nm">Opportunity</div><div class="sub">work the deal</div><div class="cnt">19,676</div><div class="cntlbl">24m</div></div></div>
+      <div class="arrow">→</div>
+      <div class="node"><div class="box"><div class="nm">Quotation</div><div class="sub">optional quote PDF</div><div class="cnt">4,428</div><div class="cntlbl">24m</div></div></div>
+      <div class="arrow">→</div>
+      <div class="node"><div class="box"><div class="nm">Contract</div><div class="sub">subscription live</div><div class="cnt">14,246</div><div class="cntlbl">24m</div></div></div>
+    </div>
+    <div class="hub">All five hang off the <b>Account</b> &amp; <b>Contact</b> hub · <b>Campaign</b> feeds Leads &amp; Opportunities · <b>Product / PriceBook</b> supplies the catalogue · <b>Partner Accounts</b> link to customer Accounts via self-ref pivot + commission tracked on Opportunity</div>
+    <div class="loop">↻ <b>Renewal loop:</b> Contract term <b>Completed</b> → CRM auto-creates a <b>Renewal opportunity</b> → Won → <b>new Contract</b> for the next period. This cycle produces the majority of deals.</div>
+  </div>
+
+  <div class="roles">
+    <div class="role"><div class="who">Sales rep</div><div class="does">Owns Leads and new-business / cross-sell Opportunities through to won.</div></div>
+    <div class="role"><div class="who">Renewal rep</div><div class="does">Owns the renewal cycle — the auto-created renewal opportunities and their contracts.</div></div>
+    <div class="role"><div class="who">Channel Partner team</div><div class="does">Runs the Partner Program. Partners refer leads, deals carry a commission (% of deal value, tracked as Pending → Done). Customer Accounts are linked to the partner Account via member-of. See §07.</div></div>
+  </div>
+
+  <h3>Intake trend across windows</h3>
+  <table>
+    <thead><tr><th>Stage</th><th class="num">30d</th><th class="num">6m</th><th class="num">12m</th><th class="num hl">24m</th></tr></thead>
+    <tbody>
+      <tr><td>Prospect</td><td class="num">0</td><td class="num">1</td><td class="num">854</td><td class="num hl">3,207</td></tr>
+      <tr><td>Lead</td><td class="num">2,180</td><td class="num">6,692</td><td class="num">10,806</td><td class="num hl">20,909</td></tr>
+      <tr><td>Opportunity</td><td class="num">991</td><td class="num">6,292</td><td class="num">11,472</td><td class="num hl">19,676</td></tr>
+      <tr><td>Quotation</td><td class="num">168</td><td class="num">1,174</td><td class="num">2,105</td><td class="num hl">4,428</td></tr>
+      <tr><td>Contract</td><td class="num">719</td><td class="num">4,675</td><td class="num">8,460</td><td class="num hl">14,246</td></tr>
+      <tr><td>New accounts</td><td class="num">4</td><td class="num">19</td><td class="num">36</td><td class="num hl">93</td></tr>
+    </tbody>
+  </table>
+  <p class="muted" style="font-size:13px">The last 30 days took in <b>2,180 leads</b> — well above the 24-month average (~870/mo), so intake is running hot. The spine is <b>not a clean 1:1 funnel</b>: renewals, additional-user and customization deals, and already-qualified customers can create Opportunities directly, with no fresh Lead (team-confirmed).</p>
+</section>
+
+<!-- 3 LEAD -->
+<section id="lead">
+  <div class="sec-head"><span class="sec-num">03</span><h2>Stage 1 — Lead: qualify or kill</h2></div>
+  <div class="why"><div class="lbl">How it works</div>An Account is created alongside the Lead. The rep qualifies; a qualified lead is <b>Converted</b>, which spins up an Opportunity. Unqualified leads are marked <b>Dead</b> (permanent) — but can be <b>Recycled</b> back into the pipeline if the blocking reason no longer applies.</div>
+
+  <p>Of <b>20,909</b> leads created in 24 months: <span class="pill won">21.1% Converted</span> <span class="pill dead">76.2% Dead</span>.</p>
+
+  <div class="funnel">
+    <div class="fstage">
+      <div class="top"><span class="nm">Lead outcomes · last 24 months</span><span class="val">20,909 created</span></div>
+      <div class="bar">
+        <div class="seg dead" style="width:76.2%">Dead 15,936</div>
+        <div class="seg won" style="width:21.1%">Converted 4,413</div>
+        <div class="seg active" style="width:2.7%"></div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><span class="dot won"></span>Converted → Opportunity</span>
+      <span><span class="dot dead"></span>Dead → disqualified (recyclable)</span>
+      <span><span class="dot active"></span>Still open (In Process / Assigned / New)</span>
+    </div>
+  </div>
+
+  <h3>Conversion rises with window age — a maturation effect, not a trend</h3>
+  <table>
+    <thead><tr><th>Window</th><th class="num">Created</th><th class="num">Converted</th><th class="num">Convert rate</th><th class="num">Still open</th></tr></thead>
+    <tbody>
+      <tr><td>30d</td><td class="num">2,180</td><td class="num">176</td><td class="num">8.1%</td><td class="num">13.6%</td></tr>
+      <tr><td>6m</td><td class="num">6,692</td><td class="num">1,108</td><td class="num">16.6%</td><td class="num">6.8%</td></tr>
+      <tr><td>12m</td><td class="num">10,806</td><td class="num">2,179</td><td class="num">20.2%</td><td class="num">4.8%</td></tr>
+      <tr><td class="hl">24m</td><td class="num hl">20,909</td><td class="num hl">4,413</td><td class="num hl">21.1%</td><td class="num hl">2.5%</td></tr>
+    </tbody>
+  </table>
+  <p class="muted" style="font-size:13px">Recent leads look like they convert less only because <b>13.6% of 30-day leads are still open</b> (vs 2.5% at 24m) — they haven't resolved yet. <b>~21% (24m) is the true conversion rate.</b></p>
+
+  <h3>Where leads come from</h3>
+  <table>
+    <thead><tr><th>Channel</th><th class="num">30d</th><th class="num">6m</th><th class="num">12m</th><th class="num">24m</th><th>Read</th></tr></thead>
+    <tbody>
+      <tr><td>Partner</td><td class="num">162</td><td class="num">976</td><td class="num">1,922</td><td class="num">3,889</td><td><span class="pill won">Top live channel</span></td></tr>
+      <tr><td>Web Site</td><td class="num">90</td><td class="num">694</td><td class="num">1,505</td><td class="num">3,750</td><td>Steady inbound</td></tr>
+      <tr><td>Event</td><td class="num">237</td><td class="num">651</td><td class="num">2,502</td><td class="num">2,877</td><td>By named event (e.g. AMFI)</td></tr>
+      <tr><td>Reference</td><td class="num">11</td><td class="num">89</td><td class="num">197</td><td class="num">524</td><td>Warm, high-intent</td></tr>
+      <tr><td>Digital (FB / LinkedIn / Ads)</td><td class="num">1</td><td class="num">75</td><td class="num">286</td><td class="num">844</td><td>Modest now</td></tr>
+      <tr><td>Outbound (Cold Call)</td><td class="num">8</td><td class="num">84</td><td class="num">98</td><td class="num">519</td><td>Sporadic</td></tr>
+      <tr><td>Automated (Chatbot / Sia AI / Razorpay)</td><td class="num">1</td><td class="num">76</td><td class="num">132</td><td class="num">320</td><td>Emerging self-serve</td></tr>
+    </tbody>
+  </table>
+  <p class="muted" style="font-size:13px"><b>Partner</b> is the standout — Enjay runs a Channel Partner Program with a dedicated team; partners sell/refer/implement for a commission. "AMFI" is a specific <b>event name</b> used to attribute event leads (not a legacy import); "Others" is the live catch-all for sources not in the dropdown.</p>
+</section>
+
+<!-- 4 OPPORTUNITY -->
+<section id="opp">
+  <div class="sec-head"><span class="sec-num">04</span><h2>Stage 2 — Opportunity: work the deal</h2></div>
+  <div class="why"><div class="lbl">How it works</div>A converted lead — or an auto-created renewal / a direct cross-sell — becomes a tracked deal with a value, a <span class="term">sales_stage</span>, and an <span class="term">opportunity_type</span>. Winning it creates the Contract.</div>
+
+  <div class="flag infer"><span class="ic">✓</span><div><div class="t">Stage order — confirmed by the sales team</div><div class="d">Qualification Done → Demo Done → Proposal / Price Quote → Negotiation Review → <b>Closed Won / Lost</b>. Reps move deals through each stage (with occasional customer-driven jumps), so stage data is broadly reliable. <b>On Hold</b> = customer paused, resumes when ready. <b>Won Discontinued</b> = deal won and contract created, but the customer later went silent — marked here and <b>refunded</b> (post-win churn, ~112 in 24m).</div></div></div>
+
+  <div class="funnel">
+    <div class="fstage">
+      <div class="top"><span class="nm">Opportunity outcomes · last 24 months</span><span class="val">19,676 created · 81.8% win of decided deals</span></div>
+      <div class="bar">
+        <div class="seg won" style="width:78.4%">Won 15,433</div>
+        <div class="seg lost" style="width:17.5%">Lost 3,437</div>
+        <div class="seg active" style="width:4.1%">Open 806</div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><span class="dot won"></span>Closed Won → Contract</span>
+      <span><span class="dot lost"></span>Closed Lost</span>
+      <span><span class="dot active"></span>Open (in-progress / On Hold / ~112 Won Discontinued)</span>
+    </div>
+  </div>
+  <p class="muted" style="font-size:13px">Win rate holds across windows (91.5% at 30d → 81.8% at 24m); the high 30-day figure is inflated because 47.5% of those deals are still open. <b>~82% (24m) is reliable.</b></p>
+
+  <h3>Deal mix — the renewal engine (opportunity_type)</h3>
+  <div class="funnel">
+    <div class="fstage">
+      <div class="top"><span class="nm">By deal type · last 24 months</span><span class="val">19,676 deals</span></div>
+      <div class="bar">
+        <div class="seg blue" style="width:51.7%">Renewal 52%</div>
+        <div class="seg brand" style="width:39.5%">New 39%</div>
+        <div class="seg active" style="width:8.3%">Add-users 8%</div>
+        <div class="seg dead" style="width:0.5%"></div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><span class="dot blue"></span>Renewal 10,172</span>
+      <span><span class="dot brand"></span>New 7,772</span>
+      <span><span class="dot active"></span>Additional Users 1,633</span>
+      <span><span class="dot dead"></span>Customization 98</span>
+    </div>
+  </div>
+  <p class="muted" style="font-size:13px">Note: "New" here is a deal type (first-time purchase), not a new company — most land on the existing customer base or partner end-users, which is why only ~93 brand-new accounts opened in 24m.</p>
+
+  <h3>What's being sold (product_sub_category, 24m)</h3>
+  <table>
+    <thead><tr><th>Product</th><th class="num">24m deals</th><th class="num">Share</th></tr></thead>
+    <tbody>
+      <tr><td><b>Tally on Cloud</b></td><td class="num">15,512</td><td class="num">78.8%</td></tr>
+      <tr><td>Sangam CRM</td><td class="num">1,778</td><td class="num">9.0%</td></tr>
+      <tr><td>Sanchay Growth</td><td class="num">650</td><td class="num">3.3%</td></tr>
+      <tr><td>Synapse</td><td class="num">490</td><td class="num">2.5%</td></tr>
+      <tr><td>Samvad / Sandesh / Sarathi / others</td><td class="num">~1,246</td><td class="num">6.4%</td></tr>
+    </tbody>
+  </table>
+  <p class="muted" style="font-size:13px">Subscription terms are mainly <b>yearly</b>, some monthly. <b>Tally on Cloud drives ~4 of every 5 deals</b> — its high-volume yearly renewals are the main reason the renewal engine is so large. Enjay's own products (Sangam CRM etc.) are the smaller, higher-touch end.</p>
+
+  <h3>Why deals are lost</h3>
+  <table>
+    <thead><tr><th>Lost reason</th><th class="num">6m</th><th class="num">12m</th><th class="num">24m</th><th>Category</th></tr></thead>
+    <tbody>
+      <tr><td>No Need</td><td class="num">315</td><td class="num">802</td><td class="num">1,604</td><td>Poor fit / qualification</td></tr>
+      <tr><td>Discontinue</td><td class="num">341</td><td class="num">474</td><td class="num">681</td><td>Churn / dropped</td></tr>
+      <tr><td>Not Contactable</td><td class="num">36</td><td class="num">84</td><td class="num">260</td><td>Reachability</td></tr>
+      <tr><td>Finalize Other Solution</td><td class="num">23</td><td class="num">59</td><td class="num">149</td><td>Lost to competitor</td></tr>
+      <tr><td>Feature Lack</td><td class="num">37</td><td class="num">71</td><td class="num">137</td><td>Product gap</td></tr>
+      <tr><td>Costly + No Budget</td><td class="num">47</td><td class="num">96</td><td class="num">187</td><td>Price / timing</td></tr>
+    </tbody>
+  </table>
+  <p class="muted" style="font-size:13px"><b>"No Need" dominates losses</b> — a qualification signal, not a price or product problem. Price losses are comparatively minor.</p>
+</section>
+
+<!-- 5 QUOTATION -->
+<section id="quote">
+  <div class="sec-head"><span class="sec-num">05</span><h2>Stage 3 — Quotation: optional priced proposal</h2></div>
+  <div class="why"><div class="lbl">How it works</div>The Quotation module generates a <b>quote PDF</b> to share with the client, linked to the opportunity, with line items (<span class="term">QuotationLineItem</span> → <span class="term">Product</span>). Per the sales team, this stage is <b>optional</b> — not every deal produces a formal quote.</div>
+
+  <div class="funnel">
+    <div class="fstage">
+      <div class="top"><span class="nm">Quotation stages · last 24 months</span><span class="val">4,428 created (optional step)</span></div>
+      <div class="bar">
+        <div class="seg dead" style="width:47.9%">Draft 2,119</div>
+        <div class="seg active" style="width:32.1%">Submitted 1,422</div>
+        <div class="seg won" style="width:19.7%">Confirmed 872</div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><span class="dot dead"></span>Draft</span>
+      <span><span class="dot active"></span>Submitted — PDF shared</span>
+      <span><span class="dot won"></span>Confirmed — accepted</span>
+    </div>
+  </div>
+  <p class="muted" style="font-size:13px">Because quoting is optional, the gap between won deals (15,433) and quotes is <b>expected, not a leak</b> — many deals (especially renewals) close without a formal quote. Treat Quotation counts as "deals that needed a document," not as a pipeline gate.</p>
+</section>
+
+<!-- 6 CONTRACT -->
+<section id="contract">
+  <div class="sec-head"><span class="sec-num">06</span><h2>Stage 4 — Contract: the subscription &amp; the renewal loop</h2></div>
+  <div class="why"><div class="lbl">How it works</div>A won opportunity creates a Contract for the agreed subscription period. When the term is <b>Completed</b>, the CRM auto-creates a <b>Renewal opportunity</b>; winning it creates a fresh Contract for the next period. That loop is the core of the recurring business.</div>
+
+  <div class="funnel">
+    <div class="fstage">
+      <div class="top"><span class="nm">Contract status · last 24 months</span><span class="val">14,246 created</span></div>
+      <div class="bar">
+        <div class="seg won" style="width:53.6%">Completed 7,628</div>
+        <div class="seg active" style="width:44.7%">Started 6,361</div>
+        <div class="seg lost" style="width:1.7%">Disc. 233</div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><span class="dot won"></span>Completed — term finished → renewal opp</span>
+      <span><span class="dot active"></span>Started — active / onboarding</span>
+      <span><span class="dot lost"></span>Discontinued — churned</span>
+    </div>
+  </div>
+  <p><b>"Completed" is a healthy end-of-term, not churn</b> — it feeds the renewal loop. Genuine churn shows as <b>Discontinued: 233 of 14,246 in 24m (1.6%)</b>. The maturation shape holds: in the last 30 days almost every contract is still "Started" (713 of 719); "Completed" only builds as terms run out.</p>
+</section>
+
+<!-- 7 PARTNER PROCESS -->
+<section id="partner">
+  <div class="sec-head"><span class="sec-num">07</span><h2>The partner referral &amp; commission loop</h2></div>
+  <div class="why"><div class="lbl">How it works</div>Partner companies already have their own <b>Account</b> in the CRM. When a partner refers a customer, the referral is tracked at every stage of the pipeline — Lead, Opportunity, and the resulting customer Account — and on a won deal, commission is calculated and paid back to the partner.</div>
+
+  <h3>The referral chain</h3>
+  <p>Each stage carries the partner forward:</p>
+  <table>
+    <thead><tr><th>Stage</th><th>What's recorded</th><th>Key fields</th><th>Population (all-time)</th></tr></thead>
+    <tbody>
+      <tr><td><b>Lead</b></td><td>Referred by this partner</td><td class="term">partner_code_c, partner_name_c, partner_company_c</td><td>19,106 with partner code</td></tr>
+      <tr><td><b>Opportunity</b></td><td>Referred by partner + commission terms</td><td class="term">lead_source = 'Partner', commission_applicable_c, commission_percentage_c, commission_amount_c</td><td>23,899 partner-sourced deals; 22,620 with commission flag</td></tr>
+      <tr><td><b>Account</b></td><td>Customer is "member of" this partner</td><td class="term">is_memberof (checkbox), account→account pivot to partner Account</td><td>35,148 marked as member-of</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Commission lifecycle on Opportunity</h3>
+  <div class="funnel">
+    <div class="fstage">
+      <div class="top"><span class="nm">Partner commission status · all tracked opps</span><span class="val">50,683 with status</span></div>
+      <div class="bar">
+        <div class="seg active" style="width:54.6%">Pending 27,662</div>
+        <div class="seg won" style="width:45.4%">Done 23,021</div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><span class="dot active"></span>Pending — commission owed, not yet paid</span>
+      <span><span class="dot won"></span>Done — commission paid to partner</span>
+    </div>
+  </div>
+  <p class="muted" style="font-size:13px">Commission is tracked via <span class="term">commission_amount_c</span> (29,506 populated) and <span class="term">commission_percentage_c</span> (2,843) on the Opportunity. The <span class="term">commission_status_c</span> field tracks payment lifecycle (Pending → Done). There are also separate IMPL partner commission fields for implementation partners, tracked independently.</p>
+
+  <h3>The Account→Partner Account link</h3>
+  <p>When a won deal creates a customer Account, that Account is linked back to the partner Account via a <b>self-referencing Account→Account relationship</b> (pivot table <span class="term">account_account</span>). The <span class="term">is_memberof</span> checkbox marks the customer Account as belonging to a partner's portfolio. This lets Enjay see which customers belong to which partner — and the partner can see their own customer base through the CRM.</p>
+
+  <div class="flag infer"><span class="ic">i</span><div><div class="t">Partner identity is strongest on the Lead, weakest on the Opportunity</div><div class="d">The relate fields on Opportunity that directly reference the partner Account (<span class="term">com_referral_partner_c</span>, <span class="term">com_sales_partner_c</span>) are almost unpopulated (1–2 records). Partner identity primarily flows through <span class="term">lead_source = 'Partner'</span> + the Lead's <span class="term">partner_code_c</span> / <span class="term">partner_name_c</span>, then via the Account→Account pivot at the customer-Account level. For partner-wise reporting, the Account→Account link or the Lead's partner fields are the reliable paths.</div></div></div>
+</section>
+
+<!-- 8 CAVEATS -->
+<section id="caveats">
+  <div class="sec-head"><span class="sec-num">08</span><h2>How to trust these numbers</h2></div>
+
+  <div class="flag infer"><span class="ic">i</span><div><div class="t">Counts are by creation date, not close date</div><div class="d">Each window measures records that <b>entered</b> the CRM in that period — intake and activity shape, not a live snapshot of open pipeline.</div></div></div>
+
+  <div class="flag"><span class="ic">!</span><div><div class="t">Narrow windows understate outcomes (maturation)</div><div class="d">Recent records haven't resolved, so 30-day conversion/win rates look distorted. <b>Read 24m as the baseline; treat 30d as provisional.</b></div></div></div>
+
+  <div class="flag"><span class="ic">!</span><div><div class="t">Not a clean 1:1 funnel</div><div class="d">Renewals, add-user/customization deals, and pre-qualified customers create Opportunities directly. Use each stage's <b>internal</b> split and the <b>opportunity_type</b> breakdown, not a straight "lead → won" ratio.</div></div></div>
+
+  <div class="flag infer"><span class="ic">✓</span><div><div class="t">Three different "discontinue" concepts — don't conflate them</div><div class="d"><b>Lost reason "Discontinue"</b> (681 in 24m) = a deal dropped <b>before</b> winning. <b>Sales-stage "Won Discontinued"</b> (~112 in 24m) = won and contracted, then the customer went silent → <b>refunded</b> (post-win churn). <b>Contract status "Discontinued"</b> (233 in 24m) = a live contract churned. Report them separately; together they describe pre-win loss, post-win refund-churn, and in-term churn respectively.</div></div></div>
+
+  <div class="flag infer"><span class="ic">✓</span><div><div class="t">Verified this round</div><div class="d">Stage order, "won → contract created", the renewal-led model, optional quoting, and role ownership are all team-confirmed. Relationships (157 FK links) and per-stage windowed counts are from the API; value counts are correctly windowed (they sum to each module's windowed total).</div></div></div>
+</section>
+
+<!-- 8 SCORECARD -->
+<section id="scorecard">
+  <div class="sec-head"><span class="sec-num">09</span><h2>Process scorecard (24-month baseline)</h2></div>
+  <table>
+    <thead><tr><th>Stage</th><th class="num">Created 24m</th><th>Primary outcome</th><th class="num">Key rate</th></tr></thead>
+    <tbody>
+      <tr><td><b>Lead</b></td><td class="num">20,909</td><td>76.2% Dead · 21.1% Converted</td><td class="num">21% convert</td></tr>
+      <tr><td><b>Opportunity</b></td><td class="num">19,676</td><td>52% Renewal · 39% New · 82% win</td><td class="num">81.8% win</td></tr>
+      <tr><td><b>Quotation</b></td><td class="num">4,428</td><td>Optional; 872 Confirmed</td><td class="num">optional</td></tr>
+      <tr><td><b>Contract</b></td><td class="num">14,246</td><td>Completed → renewal loop</td><td class="num">1.6% churn</td></tr>
+    </tbody>
+  </table>
+  <p class="muted" style="font-size:13px">The process is a <b>recurring-revenue machine</b>: Tally-on-Cloud-led subscriptions that auto-renew each term. The two clearest levers: (1) <b>lead qualification</b> — "No Need" dominates both dead leads and lost deals; (2) protecting <b>renewals</b>, since they are the majority of all deals.</p>
+</section>
+
+<footer>
+  <div class="sec-head"><span class="sec-num">—</span><h2>Changelog</h2></div>
+  <table class="chg">
+    <thead><tr><th>Version</th><th>Date</th><th>Change</th></tr></thead>
+    <tbody>
+      <tr><td>v1.4</td><td>08 Aug 2026</td><td>Added §07 Partner Referral &amp; Commission Loop — the full chain: Lead (partner_code_c / partner_name_c) → Opportunity (lead_source=Partner, commission fields: applicable/amount/percentage/status) → Account (is_memberof checkbox + account→account self-ref pivot to partner Account). Updated flow diagram, roles, and section numbering.</td></tr>
+      <tr><td>v1.3</td><td>07 Aug 2026</td><td>Closed the last open item: "Won Discontinued" confirmed as post-win churn (won + contract, customer goes silent, refund issued). Added a note separating the three "discontinue" concepts (pre-win loss / post-win refund-churn / in-term churn) and clarified the Opportunity "open" bucket includes ~112 Won Discontinued.</td></tr>
+      <tr><td>v1.2</td><td>07 Aug 2026</td><td>Incorporated sales-team answers. Reframed as a multi-product cloud reseller (Tally on Cloud ~79% of deals). Added verified deal-type mix (52% Renewal / 39% New / 8% Add-users), product-mix table, the renewal loop, and role ownership. Stage order + "won = contract" now confirmed. Quotation reframed as optional (not a leak). Fixed AMFI/Others (event name / live catch-all, not legacy). Flagged "Won Discontinued" as still-unconfirmed.</td></tr>
+      <tr><td>v1.1</td><td>07 Aug 2026</td><td>Rebuilt on rolling windows only (all-time removed); added maturation caveat, intake-trend and per-window rate tables, renewal headline.</td></tr>
+      <tr><td>v1.0</td><td>07 Aug 2026</td><td>Initial sales-process document (Lead → Opportunity → Quotation → Contract).</td></tr>
+    </tbody>
+  </table>
+  <p class="muted" style="font-size:12px;font-family:var(--mono);margin-top:20px">Sangam CRM · Sales Process · v1.4 · Enjay IT Solutions · Prepared 07 Aug 2026 · API export + sales-team review · counts by creation date, rolling windows.</p>
+</footer>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,4 @@
+.env
+schema_index.json
+__pycache__/
+*.pyc

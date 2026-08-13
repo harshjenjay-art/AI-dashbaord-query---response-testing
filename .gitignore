@@ -1,0 +1,24 @@
+# Secrets — never commit. sanjay/.env.example is the template to copy.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
+
+# Machine-local Claude Code settings (settings.json is shared; .local is not)
+.claude/settings.local.json
+
+# Derived — rebuilt by `python3 schema_index.py --build`
+schema_index.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
