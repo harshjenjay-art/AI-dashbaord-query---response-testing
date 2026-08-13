@@ -124,6 +124,10 @@ class SangamCRMClient:
             "user_name": self.username, "password": self.password,
         }, headers={"Accept": "application/json"})
         if resp.status_code != 200:
+            import errlog
+            errlog.record("crm-login", "login rejected",
+                          status=resp.status_code, detail=resp.text[:2000],
+                          base_url=self.base_url, username=self.username)
             raise CRMError(_sanitize(resp.status_code, _body(resp), "login"),
                            detail=resp.text[:2000], status=resp.status_code)
         token = _extract_token(_body(resp))

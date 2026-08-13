@@ -479,9 +479,15 @@ class Planner:
                                                "select": plan.select}))
             convo.add("user", _repair_prompt(errors))
 
-        raise LLMError(
+        # Attach what was actually rejected, so the error log records the
+        # cause rather than just the symptom. The user still sees only the
+        # plain sentence.
+        failure = LLMError(
             "I could not produce a query that passes schema verification. "
             "The question may need a field that does not exist in the CRM.")
+        failure.last_sql = display
+        failure.findings = [f"{f.code}: {f.message}" for f in errors]
+        raise failure
 
 
 AGGREGATE = re.compile(r"\b(COUNT|SUM|AVG|MIN|MAX)\s*\(", re.I)

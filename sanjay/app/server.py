@@ -28,6 +28,7 @@ from bca import Conversation, Planner                            # noqa: E402
 from config import settings                                      # noqa: E402
 from crm_client import CRMError, SangamCRMClient                 # noqa: E402
 from llm import LLMClient, LLMError                              # noqa: E402
+import errlog                                                     # noqa: E402
 import resolve                                                    # noqa: E402
 
 log = logging.getLogger("sanjay")
@@ -151,7 +152,13 @@ async def confirm(req: ConfirmRequest) -> JSONResponse:
     try:
         reply = await _planner.generate_verified(convo)
     except LLMError as exc:
-        return _error(str(exc), 400)
+        ref = errlog.record(
+            "generate", str(exc), exc=exc,
+            question=convo.question, modules=convo.modules,
+            asked=convo.asked,
+            last_attempt=getattr(exc, "last_sql", ""),
+            findings=getattr(exc, "findings", []))
+        return _error(f"{exc} (logged as {ref})", 400, ref)
 
     if str(reply.get("action")).lower() != "generate":
         return JSONResponse({"session_id": req.session_id, **reply})
@@ -185,9 +192,18 @@ async def confirm(req: ConfirmRequest) -> JSONResponse:
             display_sql=reply["sql"],
         )
     except CRMError as exc:
-        # exc.detail may contain the raw SQL error — log it, never return it.
-        log.error("custom-query failed (%s): %s", exc.status, exc.detail)
-        payload["error"] = exc.safe
+        # exc.detail carries the raw SQL error. It must never reach the
+        # browser, but it is exactly what is needed to diagnose the failure —
+        # so it goes to the log file verbatim, and the user gets a reference.
+        ref = errlog.record(
+            "crm-query", exc.safe, exc=exc,
+            question=convo.question, sql=reply["sql"],
+            payload=payload["api_payload"], status=exc.status,
+            detail=exc.detail, modules=convo.modules)
+        log.error("custom-query failed (%s) [ref %s]: %s",
+                  exc.status, ref, exc.detail)
+        payload["error"] = f"{exc.safe} (logged as {ref})"
+        payload["error_ref"] = ref
         return JSONResponse(payload)
 
     # The query read one table, so any user column is still a UUID. Resolve it
@@ -212,10 +228,16 @@ async def _advance(session_id: str, convo: Conversation) -> JSONResponse:
     try:
         reply = await _planner.step(convo)
     except LLMError as exc:
-        return _error(str(exc), 400)
-    except Exception:
-        log.exception("planner failed")
-        return _error("Something went wrong preparing that question.", 500)
+        ref = errlog.record("planner", str(exc), exc=exc,
+                            question=convo.question, modules=convo.modules)
+        return _error(f"{exc} (logged as {ref})", 400, ref)
+    except Exception as exc:                       # noqa: BLE001
+        ref = errlog.record("unhandled", "planner raised an unhandled error",
+                            exc=exc, question=convo.question,
+                            modules=convo.modules)
+        log.exception("planner failed [ref %s]", ref)
+        return _error("Something went wrong preparing that question. "
+                      f"(logged as {ref})", 500, ref)
 
     convo.add("assistant", _echo(reply))
     return JSONResponse({"session_id": session_id,
@@ -232,6 +254,8 @@ def _echo(reply: dict) -> str:
     return f"[{action}]"
 
 
-def _error(message: str, status: int) -> JSONResponse:
-    return JSONResponse({"action": "error", "error": message},
-                        status_code=status)
+def _error(message: str, status: int, ref: str = "") -> JSONResponse:
+    body = {"action": "error", "error": message}
+    if ref:
+        body["error_ref"] = ref
+    return JSONResponse(body, status_code=status)

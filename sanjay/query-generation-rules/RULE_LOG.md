@@ -5,6 +5,9 @@ Each entry: date · stage · rule · tag · what triggered it.
 
 ---
 
+### 2026-08-13 — v3.3 · durable error log
+- **[Stage 6] Every failure writes to `logs/errors.jsonl`** · [CODE] · question, generated SQL, exact rest_data, upstream response verbatim, traceback; user gets a short ref to quote. Triggered: founder request. `exc.detail` carries the raw SQL error and is correctly kept from the browser, but it was only reaching stdout — so the one thing needed to diagnose a failure died with the process. Six paths wired: CRM query, generation/verification, planner, unhandled, LLM transport, CRM login. Secrets redacted at any depth; file self-trims at 2 MB.
+
 ### 2026-08-13 — v3.2 · result presentation
 - **[Stage 6] Never show a raw id in the result table** · [CODE] · `assigned_user_id` is replaced by `assigned_user_name`, not shown beside it. Triggered: founder ruling. The earlier build kept both columns deliberately — the id was what the query grouped on — but a UUID is noise to the reader, and the id is still in the raw result server-side. Enforced: `resolve.annotate()`.
 

@@ -160,12 +160,21 @@ class ClaudeCodeBackend:
         envelope = _envelope(raw.decode("utf-8", "replace"))
         if envelope is None:
             detail = err.decode("utf-8", "replace")[:500]
-            log.error("claude produced no result envelope: %s", detail)
+            import errlog
+            ref = errlog.record("llm", "Claude Code produced no result envelope",
+                                stderr=detail,
+                                stdout=raw.decode("utf-8", "replace")[:1000])
+            log.error("claude produced no result envelope [ref %s]: %s", ref, detail)
             raise LLMError("Claude Code returned no usable output.")
 
         if envelope.get("is_error") or proc.returncode != 0:
             detail = str(envelope.get("result") or "")[:500]
-            log.error("claude reported an error: %s", detail)
+            import errlog
+            ref = errlog.record("llm", "Claude Code returned an error",
+                                detail=detail, model=_cli_model(model or self.model),
+                                returncode=proc.returncode,
+                                stderr=err.decode("utf-8", "replace")[:1000])
+            log.error("claude reported an error [ref %s]: %s", ref, detail)
             raise LLMError(_cli_error(detail))
 
         usage = envelope.get("usage") or {}

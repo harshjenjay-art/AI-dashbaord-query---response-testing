@@ -109,6 +109,15 @@ let busy = false;
 const esc = s => String(s ?? '').replace(/[&<>"']/g,
   c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
+// Errors are sanitised before they reach here — the real cause (raw SQL
+// error, payload, traceback) is written to logs/errors.jsonl. Point at it.
+function logHint(res) {
+  if (!res.error_ref) return '';
+  return `<div class="muted" style="margin-top:8px">Full detail logged as ref
+    <b>${esc(res.error_ref)}</b> — read it with
+    <code>python3 app/errlog.py</code></div>`;
+}
+
 function card(html, cls = '') {
   const d = document.createElement('div');
   d.className = 'card ' + cls;
@@ -150,7 +159,7 @@ function render(res) {
 
   if (res.action === 'error' || (res.error && !res.sql)) {
     return card(`<span class="tag err">Problem</span>
-      <div class="err">${esc(res.error)}</div>`);
+      <div class="err">${esc(res.error)}</div>${logHint(res)}`);
   }
 
   if (res.action === 'clarify') {
@@ -224,7 +233,7 @@ function render(res) {
 
     if (res.error) {
       html += `<div style="margin-top:14px"><span class="tag err">Did not run</span>
-        <div class="err">${esc(res.error)}</div></div>`;
+        <div class="err">${esc(res.error)}</div>${logHint(res)}</div>`;
     } else if (res.rows) {
       html += `<div class="sqlhead" style="margin-top:18px">
         <span class="count">${Number(res.count).toLocaleString()} ${esc(res.count_label || 'records')}</span>
