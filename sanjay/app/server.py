@@ -31,6 +31,7 @@ from config import settings                                      # noqa: E402
 from crm_client import CRMError, SangamCRMClient                 # noqa: E402
 from llm import LLMClient, LLMError                              # noqa: E402
 import errlog                                                     # noqa: E402
+import querylog                                                   # noqa: E402
 import resolve                                                    # noqa: E402
 import trial                                                      # noqa: E402
 
@@ -59,8 +60,10 @@ async def startup() -> None:
     _index = si.load()
     _llm = LLMClient()
     _crm = SangamCRMClient()
-    _planner = Planner(_llm, _index)
     _users = resolve.UserNames(_crm)
+    # The planner gets the user map so a person's name in the question becomes
+    # a real `assigned_user_id` filter instead of a request for a UUID.
+    _planner = Planner(_llm, _index, users=_users)
 
     fields = sum(len(m.fields) for m in _index.modules.values())
     log.info("schema index: %d modules, %d fields", len(_index.modules), fields)
@@ -237,6 +240,11 @@ async def confirm(req: ConfirmRequest) -> JSONResponse:
         rows, columns = result.rows, result.columns
         if resolve.user_columns(columns):
             rows, columns = resolve.annotate(rows, columns, await _users.map())
+        # A user id must never reach the browser. annotate() swaps the ones it
+        # recognises; this catches a column the query aliased into something
+        # user_columns() does not match, where the values are plainly ids.
+        rows, columns = resolve.strip_user_ids(rows, columns,
+                                               await _users.map())
 
         block.update({
             "columns": columns,
@@ -259,6 +267,12 @@ async def confirm(req: ConfirmRequest) -> JSONResponse:
     combined = combine.combine(payload["results"], plans)
     if combined:
         payload["combined"] = combined
+
+    # Successes are logged too, not only failures. A query that runs and is
+    # *wrong* — an invented pivot returning zero rows, a duration string
+    # filtered as a date — leaves no trace otherwise, and that is the failure
+    # mode worth reviewing after the fact.
+    querylog.record_answer(convo, payload, model=settings.active_model)
     return JSONResponse(payload)
 
 

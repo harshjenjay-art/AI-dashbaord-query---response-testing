@@ -137,6 +137,16 @@ Hard limits of this endpoint — a query that breaks one of these fails:
   the person's name beside each one. So "sales by user", "leads per owner"
   and the like are ordinary single-table questions. Do not warn about it, do
   not ask how to proceed, and never refuse the question for that reason.
+- WHEN THE QUESTION NAMES A PERSON, you will be given that person's id in a
+  message headed "Users named in this conversation". Filter on the id:
+  `assigned_user_id = '<id>'`. Never compare a user column to a name, a
+  username or an email address — those columns hold the id and nothing else,
+  and the API rejects an email outright (422, unauthorized characters).
+  Never ask the user for an id: either it is in that message, or the name
+  matched nobody and you say so by name. If several people match, ask which
+  one — listing their NAMES. Never show an id to the user, in a question, a
+  summary or a select list: ids are internal. Select the id column when you
+  need the person in the output and the backend will render the name.
 - No subqueries, no UNION, no HAVING, no ORDER BY inside `where`.
 - Aggregates without `group_by` collapse everything into a single row. If you
   aggregate per category, you MUST set `group_by`.
@@ -445,10 +455,43 @@ def _filters(reply: dict) -> list:
 
 
 class Planner:
-    def __init__(self, llm: LLMClient, idx: si.SchemaIndex):
+    def __init__(self, llm: LLMClient, idx: si.SchemaIndex, users=None):
         self.llm = llm
         self.idx = idx
+        self.users = users          # resolve.UserNames, or None in tests
         self._catalog = grounding.catalog(idx)
+        self._name_cache: dict = {}
+
+    async def _name_facts(self, convo) -> str:
+        """Real user ids for any person named in the conversation.
+
+        Returned as a message rather than folded into the system prompt so the
+        cached prefix stays byte-identical. Cached per conversation text so a
+        five-turn ladder does not re-scan the user list five times.
+        """
+        text = " ".join(t.content for t in convo.turns if t.role == "user")
+        if text in self._name_cache:
+            return self._name_cache[text]
+        try:
+            hits = await self.users.find(text)
+        except Exception:                              # noqa: BLE001
+            return ""                  # never fail a report over a lookup
+        if not hits:
+            self._name_cache[text] = ""
+            return ""
+        lines = "\n".join(f"- {name}: `{uid}`" for uid, name in hits)
+        note = (
+            "# Users named in this conversation, resolved from the `users` "
+            "table\n" + lines + "\n\n"
+            "Filter on the id, e.g. `assigned_user_id = '<id>'`. Never filter "
+            "a user column against a name, a username or an email — those "
+            "columns hold this id and nothing else. Do not ask for an id you "
+            "have been given here. If several people above could be the one "
+            "meant, ask which — by name, never showing the id.")
+        self._name_cache[text] = note
+        log.info("resolved %d user name(s) for the planner: %s",
+                 len(hits), ", ".join(n for _, n in hits))
+        return note
 
     # ---- stage 1: which modules? ----------------------------------------
 
@@ -527,6 +570,22 @@ class Planner:
         # away the cached copy on the later turns. So anything that varies by
         # turn rides at the END of the message list, after the cached prefix.
         messages = convo.as_messages()
+        # A person's name in the question is worthless to the query — the
+        # tables hold `assigned_user_id`. The id/name map is already loaded to
+        # render results; running it backwards here turns "closed by Frenil"
+        # into a filter instead of four rounds of asking the user for a UUID.
+        # Rides at the END of the messages: the system prompt is held
+        # byte-identical for prompt caching.
+        # On EVERY turn, including the confirmed generate turn. These facts are
+        # transient — they are never added to convo.turns, so they do not
+        # survive into the next request on their own. Skipping them at confirm
+        # time left the model with a name it had resolved two turns ago and no
+        # id to filter on, and it correctly refused to guess one.
+        if self.users is not None:
+            found = await self._name_facts(convo)
+            if found:
+                messages = messages + [{"role": "user", "content": found}]
+
         if convo.confirmed:
             messages = messages + [{"role": "user", "content":
                 "The summary is confirmed. Reply with action 'generate' and "

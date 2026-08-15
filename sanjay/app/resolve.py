@@ -12,6 +12,7 @@ the way to the browser, so nothing about the generated SQL changes.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from typing import Optional
 
@@ -30,6 +31,8 @@ CACHE_TTL = 900.0        # 15 minutes; the user list barely moves
 # passes 1000 this needs paging via `offset` and the log line below will show
 # the count flatlining at the cap.
 USER_FETCH_LIMIT = 1000
+# A first name several people share should offer a choice, not a wall of them.
+MAX_NAME_HITS = 8
 
 
 class UserNames:
@@ -71,6 +74,35 @@ class UserNames:
             self._map, self._fetched_at = built, time.monotonic()
             log.info("user names refreshed: %d entries", len(built))
         return self._map
+
+
+    async def find(self, text: str) -> list:
+        """Users whose name appears in `text`. Returns [(id, name), …].
+
+        The reverse of `map()`, and the half that was missing: a question like
+        "opportunities closed by Frenil" needs an id to filter on, and the map
+        that renders ids as names already holds it. Matching is on whole words
+        so "Rana" does not match "Ranachandran", and a bare first name that
+        several people share returns all of them — the caller asks which.
+        """
+        names = await self.map()
+        if not names or not text:
+            return []
+        words = set(re.findall(r"[a-z][a-z.'-]+", text.lower()))
+        if not words:
+            return []
+        hits = []
+        for uid, name in names.items():
+            parts = {p for p in re.split(r"[\s.]+", (name or "").lower()) if p}
+            if not parts:
+                continue
+            # Full name mentioned, or any single name-part matched as a word.
+            if (name or "").lower() in text.lower() or parts & words:
+                hits.append((uid, name))
+        # A question naming one person should not drag in half the company:
+        # if the whole name matched someone, prefer those over part-matches.
+        exact = [h for h in hits if (h[1] or "").lower() in text.lower()]
+        return sorted(exact or hits, key=lambda h: h[1] or "")[:MAX_NAME_HITS]
 
 
 def user_columns(columns: list) -> list:
@@ -119,4 +151,42 @@ def annotate(rows: list, columns: list, names: dict) -> tuple:
 
     log.info("resolved %s -> %s",
              ", ".join(targets), ", ".join(renamed[c] for c in targets))
+    return out_rows, out_cols
+
+
+def strip_user_ids(rows: list, columns: list, names: dict) -> tuple:
+    """Last line of defence: no user UUID reaches the browser.
+
+    `annotate` handles columns it recognises by name. This catches the rest —
+    a column aliased to something `user_columns()` does not match, whose
+    values are nonetheless ids in the user map. Recognised values become the
+    person's name; a column that is *entirely* user ids is renamed too, so the
+    header stops promising an id the table no longer shows.
+    """
+    if not rows or not names:
+        return rows, columns
+
+    suspect = {}
+    for col in columns:
+        vals = [r.get(col) for r in rows if isinstance(r, dict)]
+        seen = [v for v in vals if isinstance(v, str) and v]
+        if not seen:
+            continue
+        known = sum(1 for v in seen if v in names)
+        if known and known == len(seen):        # every value is a user id
+            suspect[col] = _name_column(col) if col.lower().endswith("_id") else col
+    if not suspect:
+        return rows, columns
+
+    out_cols = [suspect.get(c, c) for c in columns]
+    out_rows = []
+    for row in rows:
+        new = {}
+        for col in columns:
+            if col in suspect:
+                new[suspect[col]] = names.get(row.get(col), row.get(col))
+            else:
+                new[col] = row.get(col)
+        out_rows.append(new)
+    log.info("stripped user ids from %s", ", ".join(suspect))
     return out_rows, out_cols
