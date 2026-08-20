@@ -119,7 +119,79 @@ def describe(idx: si.SchemaIndex, module_names: list, period: str = "All Time") 
     rels = _relationships(idx, module_names)
     if rels:
         blocks.append(rels)
+    audit = _audit(idx, module_names)
+    if audit:
+        blocks.append(audit)
     return "\n\n".join(blocks)
+
+
+def _audit(idx: si.SchemaIndex, module_names: list) -> str:
+    """History: what a field USED to be, and when it changed.
+
+    Without this block the module description reads as "one current status per
+    lead", and every "recycled then converted", "how long in stage", "how many
+    times pushed" question gets refused as underivable. The history is there —
+    it just lives in a table the metadata export does not list.
+    """
+    lines = []
+    for name in module_names:
+        mod = idx.modules.get(name)
+        if not mod:
+            continue
+        table = idx.audit_table_for(mod.table)
+        if table:
+            lines.append(f"  {mod.name}: `{table}` "
+                         f"(parent_id = {mod.table}.id)")
+    if not lines:
+        return ""
+    return (
+        "## Change history — the `_audit` tables\n"
+        "Each row is ONE field change on ONE record. Available here:\n"
+        + "\n".join(sorted(lines)) + "\n"
+        "Columns (exactly these seven, on every audit table):\n"
+        "  parent_id    the record that changed\n"
+        "  field_name   WHICH field changed — the module's field names are\n"
+        "               VALUES here, not columns: leads_audit.field_name = 'status'\n"
+        "  old_value    what it was. NULL on the record's first write\n"
+        "  new_value    what it became\n"
+        "  updated_at   when\n"
+        "  updated_by   which user id made the change\n"
+        "  id           the audit row's own uuid — it links to nothing\n"
+        "How to use them:\n"
+        "- A question about a PAST state, a SEQUENCE of states, or HOW MANY\n"
+        "  TIMES something changed is answered here, not from the current row.\n"
+        "  Do not say the history is unavailable while an audit table is listed.\n"
+        "- 'X then later Y' is a self-join on parent_id ordered by updated_at:\n"
+        "    COUNT(DISTINCT a.parent_id) AS n\n"
+        "    FROM leads_audit AS a JOIN leads_audit AS b ON b.parent_id = a.parent_id\n"
+        "    WHERE a.field_name='status' AND a.new_value='Recycled'\n"
+        "      AND b.field_name='status' AND b.new_value='Converted'\n"
+        "      AND b.updated_at > a.updated_at\n"
+        "- Filter on new_value. old_value is NULL for a record's first write,\n"
+        "  so an old_value filter silently drops those rows.\n"
+        "- Values in old_value/new_value are the same backend keys as the\n"
+        "  module field ('Converted', '00'), never display labels.\n"
+        "- An audit table gets NO automatic deleted_at filter and NO _cstm\n"
+        "  auto-join, and has no deleted_at column of its own. Join the module\n"
+        "  itself when the record must still exist.\n"
+        "- meta.total_records counts join rows on a self-join — read the\n"
+        "  COUNT(DISTINCT ...) aggregate, not the meta."
+    )
+
+
+# The CRM's own front-end label is where a retired field admits it. An admin
+# renames a field "Products(not used)" or "Linkedin Url (Dont use)" precisely
+# so nobody picks it off a list — and the model was picking it anyway, because
+# the backend name (`products_c`) still reads like the obvious choice. Matched
+# on the label, never the backend name: `how_old_days` is a live field whose
+# name merely contains "old".
+RETIRED_MARKERS = ("not used", "not use", "dont use", "don't use", "do not use",
+                   "not in use", "unused", "deprecated", "obsolete")
+
+
+def _retired(field) -> bool:
+    label = (field.front_name or "").lower()
+    return any(marker in label for marker in RETIRED_MARKERS)
 
 
 def _describe_module(mod: si.Module, period: str) -> str:
@@ -129,7 +201,13 @@ def _describe_module(mod: si.Module, period: str) -> str:
     for f in sorted(mod.fields.values(), key=lambda f: -f.record_count):
         if not f.populated:
             continue                     # never offer a field with no data
-        entry = f"  {f.back_name}  ({f.count_in(period):,})"
+        # Immediately after the name, not at the end of the line: a field with
+        # 68 dropdown values pushes anything trailing far off to the right,
+        # where it is exactly as easy to miss as no warning at all.
+        retired = (f"  << RETIRED: the CRM itself labels this "
+                   f"\"{f.front_name}\" — do not use it unless the user names "
+                   f"it themselves >>") if _retired(f) else ""
+        entry = f"  {f.back_name}{retired}  ({f.count_in(period):,})"
         # Two fields can both look populated while only one is still in use.
         # Showing the recent window lets the model prefer the live one when a
         # question could be answered by either — a dead field returns rows

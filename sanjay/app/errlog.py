@@ -25,9 +25,17 @@ import os
 import traceback
 from datetime import datetime, timezone
 
+import activity
+
 HERE = os.path.dirname(os.path.abspath(__file__))
-LOG_DIR = os.path.join(os.path.dirname(HERE), "logs")
-LOG_FILE = os.path.join(LOG_DIR, "errors.jsonl")
+# Records are filed under the day they happened, so a log is never one
+# ever-growing file and "what happened on Tuesday" is a folder, not a search.
+LOG_DIR = activity.LOGS
+NAME = "errors.jsonl"
+
+
+def _log_file() -> str:
+    return activity.path(NAME)
 
 # Keys whose values must never be written to disk, at any nesting depth.
 # The log is for diagnosis, and a credential is never needed to diagnose.
@@ -73,8 +81,7 @@ def record(kind: str, summary: str, exc: BaseException | None = None,
             traceback.format_exception(type(exc), exc, exc.__traceback__))[-MAX_VALUE:]
 
     try:
-        os.makedirs(LOG_DIR, exist_ok=True)
-        with open(LOG_FILE, "a") as fh:
+        with open(_log_file(), "a") as fh:
             fh.write(json.dumps(entry, default=str) + "\n")
         _trim()
     except Exception:                              # noqa: BLE001
@@ -83,25 +90,27 @@ def record(kind: str, summary: str, exc: BaseException | None = None,
 
 
 def _trim() -> None:
-    """Keep the file bounded so it never becomes the problem."""
+    """Keep one day's file bounded so it never becomes the problem."""
     try:
-        if os.path.getsize(LOG_FILE) < 2_000_000:
+        today = _log_file()
+        if os.path.getsize(today) < 2_000_000:
             return
-        with open(LOG_FILE) as fh:
+        with open(today) as fh:
             lines = fh.readlines()
         if len(lines) > KEEP_LINES:
-            with open(LOG_FILE, "w") as fh:
+            with open(today, "w") as fh:
                 fh.writelines(lines[-KEEP_LINES:])
     except Exception:                              # noqa: BLE001
         pass
 
 
 def tail(n: int = 10) -> list:
-    """The last n entries, oldest first."""
-    if not os.path.exists(LOG_FILE):
-        return []
-    with open(LOG_FILE) as fh:
-        lines = fh.readlines()[-n:]
+    """The last n entries, oldest first — across days, not just today."""
+    lines: list = []
+    for name in activity.files(NAME):
+        with open(name) as fh:
+            lines.extend(fh.readlines())
+    lines = lines[-n:]
     out = []
     for line in lines:
         try:
@@ -114,7 +123,7 @@ def tail(n: int = 10) -> list:
 def _show(n: int = 10) -> None:
     entries = tail(n)
     if not entries:
-        print(f"no errors logged yet ({LOG_FILE})")
+        print(f"no errors logged yet ({activity.LOGS})")
         return
     for e in entries:
         print("=" * 78)
@@ -129,7 +138,7 @@ def _show(n: int = 10) -> None:
                 text = str(value).replace("\n", "\n      ")
                 print(f"  {key}:\n      {text}")
     print("=" * 78)
-    print(f"{len(entries)} shown · {LOG_FILE}")
+    print(f"{len(entries)} shown · {activity.LOGS}")
 
 
 if __name__ == "__main__":

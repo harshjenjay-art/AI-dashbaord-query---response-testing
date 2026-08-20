@@ -92,6 +92,12 @@ class Settings:
 
     result_limit: int = int(os.environ.get("RESULT_LIMIT", "100"))
 
+    # Rows per page in the browser. The query itself is no longer capped at
+    # RESULT_LIMIT: each page is a fresh call with a new `offset`, so a result
+    # is walked to its end rather than silently truncated. RESULT_LIMIT stays
+    # as the per-call ceiling the API enforces.
+    page_size: int = int(os.environ.get("PAGE_SIZE", "15"))
+
     # ---- readiness ------------------------------------------------------
 
     def missing(self) -> list:

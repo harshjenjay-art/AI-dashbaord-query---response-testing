@@ -19,10 +19,12 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import Optional
 
 import grounding
+import periods
+import process
+import roles
 import schema_index as si
 from config import settings
 from count_fix import sanitize
@@ -34,7 +36,7 @@ log = logging.getLogger("sanjay.bca")
 MAX_CLARIFICATIONS = 4          # hard stop; never interrogate the user
 MAX_REPAIR_ATTEMPTS = 2         # attempts to fix SQL the verifier rejects
 MAX_MODULES = 4                 # schema blocks in the prompt, not tables per query
-MAX_QUERIES = 4                 # live API calls one confirmed question may fan out to
+MAX_QUERIES = 6                 # live API calls one confirmed question may fan out to
 
 
 ROUTER_SYSTEM = """You route business questions about a CRM to the modules that can answer them.
@@ -113,7 +115,19 @@ Hard limits of this endpoint — a query that breaks one of these fails:
       tables is rejected as ambiguous.
     * every joined table needs `AND <table>.deleted_at IS NULL` in its ON
       clause. Only the base table gets it automatically, and a pivot without
-      it silently counts deleted links.
+      it silently counts deleted links. The `_audit` tables are the one
+      exception — they have no deleted_at column at all.
+
+  HISTORY LIVES IN THE `_audit` TABLES. A module row holds only its CURRENT
+  values, so a question about a past state, a sequence of states, or how many
+  times a field changed is answered from `<table>_audit`, which the schema
+  block lists when it exists. NEVER tell the user the history is not stored
+  while the schema block shows an audit table for that module — that answer is
+  wrong, and it was the reason "how many leads were recycled and then later
+  converted" used to be refused. Use `field_name` for WHICH field changed and
+  `new_value` for what it became; self-join on `parent_id` with
+  `b.updated_at > a.updated_at` for "X then later Y". Set `table` to the audit
+  table when the question is about the change itself.
 
   CROSS-MODULE FIELDS GO THROUGH THE PIVOT, IN TWO HOPS. When the schema says
   a field lives on a pivot, join the pivot and then the far table:
@@ -151,6 +165,20 @@ Hard limits of this endpoint — a query that breaks one of these fails:
 - Aggregates without `group_by` collapse everything into a single row. If you
   aggregate per category, you MUST set `group_by`.
 
+# How you speak
+Everything the user reads — questions, options, `why`, the summary, the
+explanation — is written in ordinary Indian business English. The reader runs a
+sales team; they are not a technical person, and English may be their second or
+third language.
+- Short, direct sentences. Say it the way you would say it in a meeting.
+- Business words, never database words. "Deals", "leads", "renewals", "closed
+  business" — never "records", "rows", "table", "field", "column", "query",
+  "aggregate", "join", or any backend name like `opportunities.sales_stage`.
+- Do not be over-formal and do not pad. "Which period should I look at?" —
+  not "Kindly be so good as to specify the temporal parameter."
+- No jargon from analytics either: no "granularity", "dimension", "metric
+  definition", "cohort", "attribution model".
+
 # The B-C-A ladder
 Ask ONE question at a time, and prefer the cheapest rung that applies:
   C (floor)  — a required parameter is missing or ambiguous: date range,
@@ -162,13 +190,38 @@ Ask ONE question at a time, and prefer the cheapest rung that applies:
 Never lead. Never stack questions. Never ask about something the schema or the
 question already settles.
 
+# What makes an option worth offering
+Every option must be a REAL business choice the user could act on, drawn from
+the schema block in front of you — never a placeholder.
+- Options for a dropdown field are its ACTUAL values, written as the CRM shows
+  them. The schema block lists each value with how many records carry it; the
+  app appends that count for you, so offer the values that have data and leave
+  out the ones sitting at zero.
+- Options for a period are the dated windows under "Today".
+- Options for a metric name what will be counted: "Number of opportunities",
+  "Total value", "Both, side by side" — not "count or amount?".
+- NEVER offer "Other", "Any", "All", "No preference", "Doesn't matter" or
+  "Not sure". They answer nothing, and the free-text box below already covers
+  the case where none of the options fit. A named scope that happens to begin
+  with "All" — "All currently open opportunities, regardless of close date" —
+  is a real choice and is fine.
+- Three to five options. Two is usually a fork you have not thought through;
+  more than five is a list, not a question.
+- `why` says what the answer CHANGES, not that something is missing. Good:
+  "won value and open pipeline are different numbers and the ranking flips
+  between them". Weak: "no metric was specified".
+
 # Your reply — JSON only, one of these three shapes
 
 Ask a question:
 {"action": "clarify", "rung": "C",
  "question": "Which period should I use?",
- "options": ["This month", "Last 30 days", "This year to date", "All time"],
+ "options": ["This quarter (Jul–Sep 2026)", "Last quarter (Apr–Jun 2026)",
+             "This financial year (FY 2026-27, from 01 Apr 2026)"],
  "why": "no period was given and the metric is time-sensitive"}
+  (the periods are listed under "Today" below, already dated — pick the three
+   or four this question is actually asked about, and never offer "All time"
+   or a bare "year to date")
 
 Ready to generate — state exactly what will be produced and stop:
 {"action": "summarize",
@@ -204,11 +257,27 @@ and shown as separate tables:
     "group_by": "opportunities.assigned_user_id"}],
  "explanation": "one sentence covering all of them"}
 
-At most 4 queries, and never more than ONE PER BASE TABLE. Metrics on the same
-table belong in the same query, as extra columns: total and converted leads is
-`COUNT(leads.id) AS total_leads, SUM(CASE WHEN leads.status = 'Converted' THEN
-1 ELSE 0 END) AS converted_leads` in one query, never two queries the user has
-to read side by side. The same holds for won, lost and win % on opportunities.
+At most 6 queries, and **the default is ONE**. A plain question gets a plain
+answer: one query, one table. Splitting a question that did not ask to be split
+gives the reader several small tables to line up by eye instead of the single
+one they asked for.
+
+Send several ONLY when one of these is true:
+  (a) you were handed an explicit list of tables to produce — then produce
+      exactly those, one query each, with their labels; or
+  (b) the metrics sit on DIFFERENT RECORD TYPES and joining them would distort
+      the counts (see below); or
+  (c) the question itself asks for the same thing cut several ways — "pipeline
+      by stage AND by rep AND the deals past their close date" — because one
+      row cannot be a stage and a rep and a deal at once.
+
+Outside those three, one query per base table stands.
+
+Metrics that share a table AND a group key belong in ONE query, as extra
+columns: total and converted leads is `COUNT(leads.id) AS total_leads,
+SUM(CASE WHEN leads.status = 'Converted' THEN 1 ELSE 0 END) AS converted_leads`
+in one query, never two the user must read side by side. The same holds for
+won, lost and win % on opportunities grouped by the same thing.
 
 Use `queries` when the metrics belong to different record types and joining
 them would distort the counts — "leads and opportunities per
@@ -265,6 +334,11 @@ class QueryPlan:
     @property
     def grouped(self) -> bool:
         return bool(self.group_by)
+
+    @property
+    def aggregate(self) -> bool:
+        """An aggregate with no GROUP BY — the whole result is one number."""
+        return not self.group_by and bool(AGGREGATE.search(self.select))
 
     def _expand_aliases(self, group_by: str) -> str:
         """Replace `AS` aliases in GROUP BY with the expression they name.
@@ -391,6 +465,23 @@ class Conversation:
     # How many user turns the module router has already seen, so a later
     # answer naming a new record type re-routes exactly once.
     routed_on: int = 0
+    # The verified plans this question produced, kept so a later page can be
+    # fetched by re-firing the SAME query with a new offset. Never regenerated
+    # for a page: page 2 must be the next slice of the answer the user
+    # confirmed, not a fresh interpretation of the question.
+    plans: list = field(default_factory=list)
+    # One conversation can produce SEVERAL answers: picking a different option
+    # from a clarification card that is still on screen re-runs the question
+    # with the new parameter. Each answer keeps its own plans under its own id,
+    # so the pager under answer 1 cannot start serving rows from answer 2.
+    plan_sets: dict = field(default_factory=dict)
+    # Set when the question came from a report card rather than the chat box.
+    # The card collected every parameter in one go, so the ladder is already
+    # answered — `_police` turns any further clarify into the summary.
+    report: dict = field(default_factory=dict)
+    view: dict = field(default_factory=dict)
+    role: str = ""
+    person: str = ""
 
     def add(self, role: str, content: str) -> None:
         self.turns.append(Turn(role, content))
@@ -469,7 +560,13 @@ class Planner:
         cached prefix stays byte-identical. Cached per conversation text so a
         five-turn ladder does not re-scan the user list five times.
         """
-        text = " ".join(t.content for t in convo.turns if t.role == "user")
+        # `convo.person` counts as named. On the report path the picker holds
+        # the name and no turn ever repeats it, so scanning turns alone left
+        # the model with a role framing that said "filter to Aditya Dubey" and
+        # no id to filter on. It correctly refused rather than widening the
+        # report to the whole team — but it should never have had to.
+        text = " ".join([t.content for t in convo.turns if t.role == "user"]
+                        + ([convo.person] if getattr(convo, "person", "") else []))
         if text in self._name_cache:
             return self._name_cache[text]
         try:
@@ -492,6 +589,23 @@ class Planner:
         log.info("resolved %d user name(s) for the planner: %s",
                  len(hits), ", ".join(n for _, n in hits))
         return note
+
+    def _role_facts(self, convo) -> str:
+        """How this person reads a number, and what they must never be shown.
+
+        A message rather than part of the system prompt, for the same reason
+        `_name_facts` is: the cached prefix carries the schema block and must
+        stay byte-identical for the whole session.
+
+        Injected on EVERY turn, including the confirmed generate turn. Role
+        framing that vanishes at confirm time would leave the model writing a
+        Director's query with an Executive's grain — the same failure shape as
+        the v3.12 name-facts bug.
+        """
+        if not convo.role:
+            return ""
+        block = roles.role_block(convo.role, convo.person)
+        return f"{block}\n\n{roles.BUSINESS_CONTEXT}" if block else ""
 
     # ---- stage 1: which modules? ----------------------------------------
 
@@ -559,8 +673,15 @@ class Planner:
         else:
             await self.widen_modules(convo)
 
+        # The lifecycle values with their meanings — what `Won_Discontinued`
+        # actually is, that a quotation is never a stage, that a Discontinued
+        # contract ended mid-term. The schema block lists the values; only this
+        # says what they MEAN, and a query written without it is guesswork
+        # dressed as SQL. Held in the system prompt because it is constant for
+        # the session, exactly like the schema.
         system = (f"{PLANNER_SYSTEM}\n\n"
                   f"{_today_block()}\n\n"
+                  f"{process.block(self.idx)}\n\n"
                   f"# Verified schema — the only tables and fields that exist\n"
                   f"{convo.schema_block}")
 
@@ -586,10 +707,40 @@ class Planner:
             if found:
                 messages = messages + [{"role": "user", "content": found}]
 
+        framing = self._role_facts(convo)
+        if framing:
+            messages = messages + [{"role": "user", "content": framing}]
+
         if convo.confirmed:
+            extra = ""
+            if convo.view:
+                # The person was SHOWN these tables and agreed to them. A
+                # generate turn that quietly produces one wide table instead
+                # breaks the only promise the menu made.
+                import views as viewlib
+                extra = ("\n\n" + viewlib.metric_block(convo.view)
+                         + "\n\nEvery table above must appear as its own "
+                           "query in `queries`, with its label.")
             messages = messages + [{"role": "user", "content":
                 "The summary is confirmed. Reply with action 'generate' and "
-                "nothing else."}]
+                "nothing else." + extra}]
+        elif convo.report:
+            # A report card collected every parameter before the conversation
+            # started, so there is nothing to climb the ladder for. Say so
+            # here rather than letting the model clarify and rewriting its
+            # answer afterwards — a summary assembled from a suppressed
+            # question has no `produces` behind it, and the user would be
+            # confirming an empty promise.
+            messages = messages + [{"role": "user", "content":
+                "Every detail for this report has already been answered above. "
+                "Do not ask anything. Reply with action 'summarize'.\n"
+                "Keep it SHORT — this is a confirmation, not a specification. "
+                "`summary` is ONE sentence saying what the person will see. "
+                "`produces` is at most 3 points, each under eight words, "
+                "naming the columns in business words. `filters` is at most 4 "
+                "points, each a short phrase in business words with no table "
+                "or column names — \"Deals closed between 01 Jul and 30 Sep "
+                "2026\", not \"opportunities.date_closed >= '2026-07-01'\"."}]
         elif convo.clarifications >= MAX_CLARIFICATIONS:
             messages = messages + [{"role": "user", "content":
                 "You have asked enough questions. Reply with action "
@@ -621,6 +772,29 @@ class Planner:
                 "note": "Confirm before this runs.",
             }
 
+        if action == "clarify" and convo.report and not convo.confirmed:
+            # The report card collected every parameter in one go, and said so.
+            # Asking anything further breaks that promise, and there is nothing
+            # left to ask — the answers are already in the turns above.
+            log.info("report %r: clarify suppressed (%s)",
+                     convo.report.get("name"), reply.get("question"))
+            return {
+                "action": "summarize",
+                "summary": reply.get("explanation")
+                           or convo.report.get("question")
+                           or "Run this report.",
+                "produces": _describes(reply),
+                "filters": _filters(reply),
+                "note": "Confirm to run this report.",
+            }
+
+        if action == "clarify" and convo.report:
+            # Confirmed, and still asking. Nothing here can invent the answer,
+            # and turning it into a summary is what made /api/confirm reply
+            # with another summary forever. Hand it back as the question it is.
+            log.warning("report %r clarified after confirm: %s",
+                        convo.report.get("name"), reply.get("question"))
+
         if action == "clarify":
             question = str(reply.get("question") or "").strip()
 
@@ -642,11 +816,24 @@ class Planner:
             reply["question"] = _one_question(question) or question
             reply["rung"] = _rung(reply.get("rung"))
             reply.setdefault("options", [])
+            reply["options"] = _business_periods(reply["question"],
+                                                 reply["options"])
+            reply["options"] = _ground_options(reply["options"], convo,
+                                               self.idx)
             if reply["question"]:
                 convo.asked.append(reply["question"])
             return reply
 
         if action == "summarize":
+            if convo.view:
+                # The person chose these tables off a menu and answered every
+                # parameter. Restating what they will get is telling them what
+                # they already read — so `produces` IS the table list, and all
+                # that is left to confirm is the filters.
+                reply["produces"] = [m["name"] for m in convo.view["metrics"]]
+                _trim_summary(reply, produces=len(reply["produces"]))
+            elif convo.report:
+                _trim_summary(reply)
             convo.summary = reply
             return reply
 
@@ -666,6 +853,19 @@ class Planner:
         for attempt in range(MAX_REPAIR_ATTEMPTS + 1):
             reply = await self.step(convo)
             if str(reply.get("action")).lower() != "generate":
+                # A report built off the card has no confirmation step: the
+                # person read every table and every filter and pressed Build.
+                # A summary here would put that same list back in front of them
+                # with a Yes button under it, and a question would break the
+                # promise the card made. Push back once and let it try again.
+                if convo.view and attempt < MAX_REPAIR_ATTEMPTS:
+                    log.warning("report %r replied %s after Build — pushing back",
+                                convo.view.get("name"), reply.get("action"))
+                    convo.add("user",
+                              "No. Everything is already settled and approved. "
+                              "Reply with action 'generate' and every table "
+                              "listed above, and nothing else.")
+                    continue
                 return reply           # model asked something instead
 
             plans = plans_from_reply(reply)
@@ -832,20 +1032,254 @@ def _split_columns(select: str) -> list:
     return [c for c in cols if c.strip()]
 
 
+# Options that answer nothing. The free-text box under every clarification
+# already covers "none of these", so an option that means the same thing only
+# gives the user a way to skip the question without settling it.
+FILLER_OPTIONS = {
+    "other", "others", "any", "all", "none", "no preference", "doesn't matter",
+    "does not matter", "not sure", "don't know", "do not know", "skip",
+    "no filter", "everything", "either", "both are fine", "n/a", "na",
+}
+
+
+def _tokens(name: str) -> set:
+    return {t for t in re.split(r"[^a-z0-9]+", str(name or "").lower()) if t}
+
+
+def _about(field, hint: set) -> bool:
+    """Is this field the one the caller's parameter is about?
+
+    Matched on the HEAD NOUN — the last word of the field's name, which is
+    what the field actually is: `sales_stage` is a stage, `lead_source` is a
+    source, `opportunity_type` is a type.
+
+    Any-word overlap was too loose: `lead_source` and "lead_status" share
+    "lead", which would put a source count on a status question. Whole-name
+    containment was too tight: a parameter labelled "Which stages count as
+    closed business?" carries enough extra words that `sales_stage` no longer
+    fitted inside it, and every count vanished. The head noun is the part that
+    survives both.
+    """
+    for name in (field.back_name, field.front_name):
+        tokens = [t for t in re.split(r"[^a-z0-9]+", str(name or "").lower()) if t]
+        if tokens and tokens[-1] == "c":
+            tokens = tokens[:-1]           # the custom-field marker, not a noun
+        if tokens and tokens[-1] in hint:
+            return True
+    return False
+
+
+def _score(module_name: str, field, hint: set, rank: int) -> tuple:
+    """How well this field answers the parameter. Higher sorts first.
+
+    Two fields can both end in "status" — `contracts.status` and `leads.status`
+    — and only the words around them say which was meant. A parameter labelled
+    "Which contract statuses?" names its module, so that field wins on the
+    first term.
+
+    The second term is what the field's name says BEYOND the thing being asked
+    about. `contracts.service_status` carries "service", which the question
+    never mentioned and the module does not supply; `contracts.status` carries
+    nothing extra. The plainer field is the one the question means — without
+    this the two tied, the value was judged ambiguous, and every status on the
+    card lost its count.
+
+    The third is module order: the report lists its base module first, and a
+    value on the base table is the one being asked about.
+    """
+    known = hint | _tokens(module_name)
+    named = len(hint & (_tokens(module_name) | _tokens(field.back_name)
+                        | _tokens(field.front_name)))
+    extra = 0
+    if hint:
+        own = _tokens(field.back_name) - {"c"}    # the custom-field marker
+        extra = len(own - known)
+    return (named, -extra, -rank)
+
+
+MAX_PRODUCES = 3
+MAX_FILTERS = 4
+
+
+def _trim_summary(reply: dict, produces: int = None) -> None:
+    """Keep a report's confirmation short enough to actually be read. **[CODE]**
+
+    A person who picked a report off a list and answered three questions is
+    confirming, not reading a specification. The prompt asks for brevity; a
+    model that writes nine bullets anyway should not be able to bury the one
+    line that matters. Trimmed in place, longest points dropped first — the
+    long ones are the restatements of the SQL.
+    """
+    caps = (("produces", produces or MAX_PRODUCES), ("filters", MAX_FILTERS))
+    for key, cap in caps:
+        points = [str(p).strip() for p in (reply.get(key) or []) if str(p).strip()]
+        if len(points) > cap:
+            keep = sorted(sorted(points, key=len)[:cap], key=points.index)
+            log.info("report summary: %s trimmed %d → %d",
+                     key, len(points), cap)
+            points = keep
+        reply[key] = points
+
+
+def best_enum_fields(modules, idx, field_hint: str = "") -> list:
+    """The dropdown fields a parameter is most likely about. **[CODE]**
+
+    Only the best-matching fields are returned. Without this, a value living on
+    a clearly-named field and on an unrelated one that merely shares a head
+    noun would be judged ambiguous and lose its number.
+    """
+    if not idx:
+        return []
+    hint = _tokens(field_hint)
+
+    # (score, module, field) for every field this parameter could be about.
+    candidates = []
+    for rank, name in enumerate(modules or []):
+        mod = idx.modules.get(name)
+        if not mod:
+            continue
+        for field in mod.fields.values():
+            if not field.enum:
+                continue
+            if hint and not _about(field, hint):
+                continue
+            candidates.append((_score(name, field, hint, rank), mod, field))
+    if not candidates:
+        return []
+
+    best = max(c[0] for c in candidates)
+    return [(mod, field) for score, mod, field in candidates if score == best]
+
+
+def enum_choices(modules, idx, field_hint: str) -> list:
+    """Real values of the field a parameter is about, as the CRM shows them.
+
+    Returns `{"value", "label", "count"}` — the backend value that must reach
+    the SQL, the label the user has actually seen on their CRM screen, and how
+    many records carry it. A user picking "Proposal / Price Quote" should never
+    have to recognise `Proposal_Price Quote`; the query still needs it.
+
+    Only ONE field is read. Two fields tying on score means the parameter is
+    genuinely ambiguous, and offering the union of two fields' values would
+    build a filter that matches nothing.
+    """
+    fields = best_enum_fields(modules, idx, field_hint)
+    if len(fields) != 1:
+        return []
+    mod, field = fields[0]
+
+    out = []
+    for key, n in field.enum.items():
+        value = str(key).strip()
+        if not value:
+            continue
+        label = str(idx.enum_label(mod.table, field.back_name, key) or value).strip()
+        out.append({"value": value, "label": label or value,
+                    "count": int(n or 0)})
+    out.sort(key=lambda c: -c["count"])
+    return out
+
+
+def enum_counts(modules, idx, field_hint: str = "") -> dict:
+    """Dropdown values on these modules, and how many records carry each.
+
+    Keyed by the backend value AND by its display label, since a caller may
+    hold either. Shared with the report parameter cards, so a stage offered in
+    the chat ladder and the same stage offered on a report card carry the same
+    number.
+
+    **A count is only returned when it cannot be wrong.** The same word lives
+    on unrelated fields — "New" is 53 leads by `leads.status`, 28,205 deals by
+    `opportunities.opportunity_type`, and 33,197 rows of `tat_details.old_status`
+    — so taking the largest put a deal count beside a lead status and called it
+    evidence. Where the value is ambiguous across the fields in scope, no count
+    is offered at all: a missing number is honest, a confident wrong one is not.
+
+    `field_hint` narrows the scope to the field a parameter is actually about
+    ("lead_status" → `leads.status`), which is what makes most of them
+    unambiguous in the first place.
+    """
+    seen: dict = {}
+    for mod, field in best_enum_fields(modules, idx, field_hint):
+        for key, n in field.enum.items():
+            label = idx.enum_label(mod.table, field.back_name, key) or key
+            for form in {str(key).lower(), str(label).lower()}:
+                seen.setdefault(form, set()).add(int(n or 0))
+    return {form: next(iter(vals)) for form, vals in seen.items()
+            if len(vals) == 1 and next(iter(vals)) > 0}
+
+
+def _ground_options(options: list, convo, idx) -> list:
+    """Drop filler, and put real record counts on the values that have them.
+
+    An option list is only as good as what it tells the user. "Closed Won"
+    beside "Closed Won (34,585)" is the difference between guessing and
+    choosing — the counts are already in the schema index, measured, so
+    offering them costs nothing and a zero-record value stops looking like a
+    live choice.
+    """
+    if not options or not idx:
+        return options
+
+    kept = [o for o in options
+            if str(o).strip().lower().rstrip("?.") not in FILLER_OPTIONS]
+    if not kept:
+        return options            # it offered nothing else; leave it be
+
+    counts = enum_counts(convo.modules, idx)
+
+    out = []
+    for option in kept:
+        text = str(option).strip()
+        n = counts.get(text.lower())
+        out.append(f"{text} ({n:,})" if n else text)
+    return out
+
+
+PERIOD_WORDS = ("period", "timeframe", "time frame", "date range", "window",
+                "which month", "which quarter", "which year", "how far back",
+                "when ", "since when")
+
+
+def _business_periods(question: str, options: list) -> list:
+    """Strip the filler options from a period question. **[CODE]**
+
+    A founder ruling (19 Aug 2026): "All time" and a bare "year to date" are
+    not periods a sales team reviews — they are what gets offered instead of
+    thinking about the question. The prompt says so; this makes it true.
+
+    Only period questions are touched, and only their banned options: an
+    option list the model thought about is left exactly as it wrote it. If
+    stripping empties the list, real dated windows take its place rather than
+    a question with no options under it.
+    """
+    if not options:
+        return options
+    text = str(question or "").lower()
+    if not any(w in text for w in PERIOD_WORDS):
+        return options
+
+    kept = [o for o in options if not periods.is_banned(o)]
+    if len(kept) >= 2:
+        return kept
+    # Everything it offered was filler. Replace, do not merely delete — a
+    # period question with one option left is worse than the original.
+    fallback = periods.defaults()
+    for o in kept:
+        if o not in fallback:
+            fallback.insert(0, o)
+    return fallback[:4]
+
+
 def _today_block() -> str:
-    """Without this the model guesses the year — CRM timestamps are UTC."""
-    now = datetime.now(timezone.utc)
-    year, month = now.year, now.month
-    q_start = ((month - 1) // 3) * 3 + 1
-    return (
-        "# Today\n"
-        f"Current UTC date: {now:%Y-%m-%d}. CRM timestamps are UTC — resolve every\n"
-        "relative period against this date, never against your training cutoff.\n"
-        f"  this month     = {year}-{month:02d}-01 to now\n"
-        f"  this year (YTD) = {year}-01-01 to now\n"
-        f"  this quarter   = {year}-{q_start:02d}-01 to now\n"
-        f"  last 30 days   = created_at >= NOW() - INTERVAL 30 DAY"
-    )
+    """Today's date and the windows this business reviews, freshly computed.
+
+    Without this the model guesses the year — CRM timestamps are UTC. It also
+    carries the period OPTIONS, so a clarification offers real dated windows
+    (this quarter, last quarter, the financial year) instead of the "All time
+    / year to date" filler a founder ruling removed on 19 Aug 2026.
+    """
+    return periods.block()
 
 
 def _tagged(finding, tag: str):

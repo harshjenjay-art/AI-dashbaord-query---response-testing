@@ -22,9 +22,14 @@ import json
 import os
 from datetime import datetime, timezone
 
+import activity
 import errlog
 
-LOG_FILE = os.path.join(errlog.LOG_DIR, "queries.jsonl")
+NAME = "queries.jsonl"
+
+
+def _log_file() -> str:
+    return activity.path(NAME)
 KEEP_LINES = 5000
 MAX_SAMPLE_ROWS = 3       # enough to see the shape; this is a log, not a store
 
@@ -92,8 +97,7 @@ def record_answer(convo, payload: dict, model: str = "") -> str:
     }
 
     try:
-        os.makedirs(errlog.LOG_DIR, exist_ok=True)
-        with open(LOG_FILE, "a") as fh:
+        with open(_log_file(), "a") as fh:
             fh.write(json.dumps(errlog._redact(entry), default=str) + "\n")
         _trim()
     except Exception:                              # noqa: BLE001
@@ -111,22 +115,25 @@ def _last_summary(convo) -> str:
 
 def _trim() -> None:
     try:
-        if os.path.getsize(LOG_FILE) < 20_000_000:
+        today = _log_file()
+        if os.path.getsize(today) < 20_000_000:
             return
-        with open(LOG_FILE) as fh:
+        with open(today) as fh:
             lines = fh.readlines()
         if len(lines) > KEEP_LINES:
-            with open(LOG_FILE, "w") as fh:
+            with open(today, "w") as fh:
                 fh.writelines(lines[-KEEP_LINES:])
     except Exception:                              # noqa: BLE001
         pass
 
 
 def tail(n: int = 10) -> list:
-    if not os.path.exists(LOG_FILE):
-        return []
-    with open(LOG_FILE) as fh:
-        lines = fh.readlines()[-n:]
+    """The last n answered questions, across days."""
+    lines: list = []
+    for name in activity.files(NAME):
+        with open(name) as fh:
+            lines.extend(fh.readlines())
+    lines = lines[-n:]
     out = []
     for line in lines:
         try:

@@ -5,106 +5,319 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sanjay — ask the CRM</title>
 <style>
+  /* Sanjay — a reporting tool for a sales floor, not a developer console.
+     One accent, one neutral ramp, four type sizes. Everything else is spacing. */
   :root{
-    --paper:#f4f1ea; --ink:#1e2420; --muted:#6b7169;
-    --green:#2f5d50; --green-soft:#e6ede9; --brass:#b08434;
-    --line:#ddd8cc; --card:#fffdf8; --danger:#8c3b2e;
-    --mono:"Space Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --bg:#fbfbfa; --surface:#fff; --sunk:#f5f5f3;
+    --ink:#191c1b; --body:#4a524e; --dim:#8a918c;
+    --line:#e6e6e2; --line-soft:#f0f0ed;
+    --brand:#1f5e4f; --brand-hi:#17493d; --brand-tint:#eef4f1; --brand-line:#c3dbd2;
+    --warn:#8a6410; --warn-tint:#fdf6e6;
+    --bad:#a03428; --bad-tint:#fdeeeb;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+    --r:10px; --r-lg:14px;
+    --shadow:0 1px 2px rgba(25,28,27,.04), 0 1px 3px rgba(25,28,27,.03);
+    --shadow-lg:0 4px 16px rgba(25,28,27,.07), 0 1px 3px rgba(25,28,27,.04);
   }
   *{box-sizing:border-box}
-  body{margin:0;background:var(--paper);color:var(--ink);
-       font:16px/1.55 "Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-  header{padding:28px 24px 18px;border-bottom:1px solid var(--line)}
-  .wrap{max-width:1000px;margin:0 auto}
-  h1{margin:0;font:600 25px/1.2 "Fraunces",Georgia,serif;letter-spacing:-.01em}
-  .sub{color:var(--muted);font-size:13px;margin-top:6px}
-  .status{font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:8px}
-  .status b{color:var(--green)}
-  main{padding:24px}
-  .askbar{display:flex;gap:10px;margin-bottom:20px}
-  input[type=text]{flex:1;padding:13px 15px;border:1px solid var(--line);
-       border-radius:8px;background:var(--card);font-size:15px;color:var(--ink)}
-  input[type=text]:focus{outline:2px solid var(--green);outline-offset:-1px}
-  button{padding:13px 20px;border:0;border-radius:8px;background:var(--green);
-       color:#fff;font-size:15px;font-weight:500;cursor:pointer}
-  button:hover{background:#26493f}
-  button:disabled{opacity:.5;cursor:not-allowed}
-  button.ghost{background:transparent;color:var(--green);
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:15px/1.6 "Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+       display:flex;flex-direction:column;
+       -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;
+       font-feature-settings:"cv05","ss01"}
+  [hidden]{display:none !important}   /* a class that sets display must not win */
+  ::selection{background:var(--brand-tint)}
+
+  /* ── frame ───────────────────────────────────────────────────────────── */
+  .bar{flex:0 0 auto;height:56px;padding:0 24px;display:flex;align-items:center;
+       gap:12px;background:var(--surface);border-bottom:1px solid var(--line)}
+  .brand{font:600 15px/1 "Inter",sans-serif;letter-spacing:-.015em;
+       display:flex;align-items:center;gap:10px}
+  .brand::before{content:"";width:7px;height:7px;border-radius:2px;
+       background:var(--brand)}
+  .brand span{color:var(--dim);font-weight:400;font-size:12.5px;
+       padding-left:10px;border-left:1px solid var(--line)}
+  .bar .right{margin-left:auto;display:flex;align-items:center;gap:12px}
+  .who{display:inline-flex;align-items:center;gap:8px;padding:4px 5px 4px 13px;
+       border:1px solid var(--brand-line);border-radius:999px;
+       background:var(--brand-tint);font-size:12.5px;color:var(--brand);
+       white-space:nowrap}
+  .who b{font-weight:600}
+  .who .sep{opacity:.4}
+  .who button{padding:3px 11px;border-radius:999px;background:var(--brand);
+       color:#fff;font-size:11px;font-weight:500;letter-spacing:.01em}
+  .who button:hover{background:var(--brand-hi)}
+  .st{font-family:var(--mono);font-size:10.5px;color:var(--dim);
+       letter-spacing:-.01em}
+
+  .stream{flex:1 1 auto;overflow-y:auto;padding:32px 24px 12px;
+       scroll-behavior:smooth}
+  .wrap{max-width:760px;margin:0 auto}
+
+  /* ── conversation ────────────────────────────────────────────────────── */
+  /* Assistant turns are plain blocks. Only what the USER said gets a shape,
+     so the eye can find its own words when scrolling back. */
+  .msg{margin-bottom:30px;animation:rise .2s cubic-bezier(.2,.7,.3,1)}
+  @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .msg.user{display:flex;justify-content:flex-end}
+  .msg.user .bubble{background:var(--sunk);border:1px solid var(--line-soft);
+       border-radius:var(--r-lg) var(--r-lg) 3px var(--r-lg);
+       padding:11px 16px;max-width:82%;font-size:14.5px}
+  .msg.user .bubble .sub{color:var(--body);font-size:13px;margin-top:3px}
+  .msg .head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  .msg .head .nm{font-size:11px;font-weight:600;color:var(--brand);
+       letter-spacing:.06em;text-transform:uppercase}
+  .msg .head .step{font-size:11.5px;color:var(--dim)}
+  .msg .head .step b{color:var(--body);font-weight:600}
+
+  /* ── question ────────────────────────────────────────────────────────── */
+  .qn{font:500 18px/1.45 "Inter",sans-serif;margin:0 0 7px;
+       letter-spacing:-.016em;color:var(--ink)}
+  .why{color:var(--body);font-size:13.5px;line-height:1.6;margin:0 0 16px;
+       padding-left:13px;border-left:2px solid var(--line)}
+  .pick{font-size:10.5px;color:var(--dim);margin-bottom:9px;
+       letter-spacing:.07em;text-transform:uppercase;font-weight:600}
+  .opts{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:16px}
+  /* `button` sets white-on-brand; a chip must restate colour and hover, or the
+     base rule's :hover (higher specificity) repaints it brand-on-brand. */
+  .opt{padding:8px 14px;border:1px solid var(--line);border-radius:999px;
+       background:var(--surface);color:var(--ink);cursor:pointer;
+       font:400 13.5px/1.35 inherit;text-align:left;
+       transition:background .12s,border-color .12s,color .12s}
+  .opt:hover{background:var(--brand-tint);border-color:var(--brand-line);
+       color:var(--brand)}
+  .opt.on{background:var(--brand);border-color:var(--brand);color:#fff;
+       font-weight:500}
+  .opt.on:hover{background:var(--brand-hi);color:#fff}
+  .opt:disabled{opacity:.35;cursor:not-allowed}
+  /* Three things at three weights: the label the user knows, the value the
+     query needs, and how many records sit behind it. */
+  .opt .bk{color:var(--dim);font-size:11.5px}
+  .opt .n{color:var(--dim);font-size:11.5px;margin-left:6px;
+       font-variant-numeric:tabular-nums}
+  .opt.on .bk,.opt.on .n{color:#a9cabd}
+  .settled{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;
+       font-size:12px;color:var(--dim);align-items:baseline}
+  .settled .s{background:var(--brand-tint);color:var(--brand);padding:2px 10px;
+       border-radius:999px;font-size:11.5px}
+
+  /* ── controls ────────────────────────────────────────────────────────── */
+  input[type=text]{flex:1;padding:11px 14px;border:1px solid var(--line);
+       border-radius:var(--r);background:var(--surface);font:15px inherit;
+       color:var(--ink);transition:border-color .12s,box-shadow .12s}
+  input[type=text]::placeholder{color:var(--dim)}
+  input[type=text]:focus{outline:none;border-color:var(--brand-line);
+       box-shadow:0 0 0 3px rgba(31,94,79,.08)}
+  button{padding:10px 18px;border:0;border-radius:var(--r);background:var(--brand);
+       color:#fff;font:500 14px/1.4 inherit;cursor:pointer;
+       letter-spacing:-.005em;transition:background .12s,box-shadow .12s}
+  button:hover{background:var(--brand-hi)}
+  button:active{transform:translateY(.5px)}
+  button:disabled{opacity:.35;cursor:not-allowed}
+  button.ghost{background:var(--surface);color:var(--brand);
        border:1px solid var(--line);font-weight:400}
-  button.ghost:hover{background:var(--green-soft);border-color:var(--green)}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;
-       padding:18px 20px;margin-bottom:14px}
-  .tag{display:inline-block;font-family:var(--mono);font-size:10px;
-       letter-spacing:.08em;text-transform:uppercase;padding:3px 8px;
-       border-radius:4px;background:var(--green-soft);color:var(--green);
-       margin-bottom:10px}
-  .tag.brass{background:#f6edd8;color:#7a5a17}
-  .tag.err{background:#f7e6e2;color:var(--danger)}
-  .q{font:500 18px/1.4 "Fraunces",Georgia,serif;margin:0 0 4px}
-  .why{color:var(--muted);font-size:13px;margin-bottom:12px}
-  .opts{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
-  /* `button` sets white-on-green; a chip must restate colour and hover, or the
-     base rule's :hover (higher specificity) repaints it green-on-green. */
-  .opt{padding:9px 14px;border:1px solid var(--line);border-radius:20px;
-       background:var(--paper);color:var(--ink);cursor:pointer;
-       font-size:14px;font-weight:400}
-  .opt:hover{background:var(--green-soft);border-color:var(--green);
-       color:var(--green)}
-  ul{margin:8px 0 0;padding-left:20px;font-size:14px;color:var(--muted)}
-  li{margin:2px 0}
-  pre{font-family:var(--mono);font-size:12.5px;line-height:1.6;
-       background:#20261f;color:#e8e4d9;padding:16px;border-radius:8px;
-       overflow-x:auto;margin:0}
+  button.ghost:hover{background:var(--brand-tint);border-color:var(--brand-line)}
+  button.link{background:none;border:0;color:var(--brand);padding:0;
+       font-size:13px;font-weight:500}
+  button.link:hover{background:none;text-decoration:underline}
+  select{padding:10px 13px;border:1px solid var(--line);border-radius:var(--r);
+       background:var(--surface);font:15px inherit;color:var(--ink);max-width:340px}
+  .row{display:flex;gap:10px;align-items:center}
+
+  /* ── composer ────────────────────────────────────────────────────────── */
+  .composer{flex:0 0 auto;padding:12px 24px 20px;background:var(--bg);
+       border-top:1px solid var(--line-soft)}
+  .composer .box{max-width:760px;margin:0 auto;background:var(--surface);
+       border:1px solid var(--line);border-radius:var(--r-lg);
+       padding:7px 7px 7px 5px;display:flex;gap:8px;align-items:center;
+       box-shadow:var(--shadow);transition:border-color .12s,box-shadow .12s}
+  .composer .box:focus-within{border-color:var(--brand-line);
+       box-shadow:0 0 0 3px rgba(31,94,79,.07)}
+  .composer input[type=text]{border:0;background:none;box-shadow:none;
+       padding:10px 13px}
+  .composer input[type=text]:focus{box-shadow:none}
+  .composer .send{border-radius:var(--r);padding:10px 20px}
+  .composer .under{max-width:760px;margin:10px auto 0;display:flex;
+       align-items:center;gap:16px;font-size:12.5px;color:var(--dim)}
+  .composer .under .st{margin-left:auto}
+
+  /* ── confirmation ────────────────────────────────────────────────────── */
+  .facts{display:grid;gap:10px;margin:16px 0 0;padding:16px 0 0;
+       border-top:1px solid var(--line-soft)}
+  .fact{display:flex;gap:14px;align-items:baseline}
+  .fact .k{flex:0 0 90px;color:var(--dim);font-size:11px;padding-top:4px;
+       letter-spacing:.05em;text-transform:uppercase;font-weight:600}
+  .fact .v{flex:1;display:flex;flex-wrap:wrap;gap:6px}
+  .pill{display:inline-block;padding:4px 11px;border-radius:999px;
+       background:var(--sunk);border:1px solid var(--line-soft);
+       font-size:12.5px;color:var(--body)}
+
+  ul{margin:8px 0 0;padding-left:20px;font-size:13.5px;color:var(--body)}
+  li{margin:3px 0}
+
+  /* ── tables ──────────────────────────────────────────────────────────── */
+  .blk{margin-top:32px;padding-top:24px;border-top:1px solid var(--line-soft)}
+  .blk:first-of-type{margin-top:20px;padding-top:0;border-top:0}
+  h3{font:600 15px/1.4 "Inter",sans-serif;letter-spacing:-.015em;margin:0 0 12px}
   .sqlhead{display:flex;justify-content:space-between;align-items:center;
-       margin-bottom:10px}
-  .tabs{display:flex;gap:6px;align-items:center}
-  .tab{padding:6px 11px;border:1px solid var(--line);border-radius:6px;
-       background:transparent;color:var(--muted);font-family:var(--mono);
-       font-size:11px;letter-spacing:.04em;font-weight:400}
-  .tab:hover{background:var(--green-soft);color:var(--green)}
-  .tab.on{background:var(--green-soft);color:var(--green);
-       border-color:var(--green-soft);font-weight:700}
-  code{font-family:var(--mono);font-size:11.5px;background:var(--green-soft);
-       color:var(--green);padding:1px 4px;border-radius:3px}
-  .count{font-family:var(--mono);font-size:13px;color:var(--green);
-       font-weight:700}
-  .tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+       gap:16px;margin-bottom:11px}
+  .count{font-size:13.5px;color:var(--brand);font-weight:600;
+       font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+  .tablewrap{overflow-x:auto;border:1px solid var(--line);
+       border-radius:var(--r);background:var(--surface);box-shadow:var(--shadow)}
   table{border-collapse:collapse;width:100%;font-size:13.5px}
-  th{background:var(--green-soft);color:var(--green);text-align:left;
-       padding:9px 12px;font-weight:600;white-space:nowrap;
-       font-family:var(--mono);font-size:11px;letter-spacing:.04em;
-       text-transform:uppercase}
-  td{padding:9px 12px;border-top:1px solid var(--line);white-space:nowrap}
-  tr:nth-child(even) td{background:#faf8f2}
-  .muted{color:var(--muted);font-size:13px}
-  .err{color:var(--danger)}
-  .spin{display:inline-block;width:13px;height:13px;border:2px solid var(--line);
-       border-top-color:var(--green);border-radius:50%;animation:s .7s linear infinite;
-       vertical-align:-2px;margin-right:7px}
+  th{background:var(--sunk);color:var(--body);text-align:left;padding:9px 14px;
+       font-weight:600;white-space:nowrap;font-size:11px;letter-spacing:.05em;
+       text-transform:uppercase;border-bottom:1px solid var(--line);
+       position:sticky;top:0}
+  td{padding:10px 14px;border-top:1px solid var(--line-soft);white-space:nowrap;
+       vertical-align:top}
+  /* Numbers read DOWN a column, so they are right-aligned and tabular —
+     otherwise ₹2.47 crore and ₹57.34 lakh do not line up and cannot be
+     compared. Words stay left-aligned. */
+  th.num,td.num{text-align:right;font-family:var(--mono);font-size:12.5px;
+       font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+  td.blank{color:var(--dim)}
+  tbody tr{transition:background .1s}
+  tbody tr:hover td{background:var(--brand-tint)}
+  /* Rows stay visible while the next page is fetched — blanking the table
+     makes a 2s wait read as a broken page. */
+  .rows.loading{opacity:.4;transition:opacity .12s;pointer-events:none}
+
+  /* ── the receipt: every query, folded away in one place ──────────────── */
+  .proof{margin-top:32px;padding-top:20px;border-top:1px solid var(--line-soft)}
+  .proof summary{cursor:pointer;font-size:12.5px;color:var(--dim);
+       list-style:none;display:inline-flex;align-items:center;gap:7px;
+       padding:5px 13px;border:1px solid var(--line);border-radius:999px;
+       background:var(--surface);transition:color .12s,border-color .12s}
+  .proof summary::-webkit-details-marker{display:none}
+  .proof summary::before{content:"›";transition:transform .15s;
+       display:inline-block;font-size:14px;line-height:1}
+  .proof[open] summary::before{transform:rotate(90deg)}
+  .proof summary:hover{color:var(--brand);border-color:var(--brand-line)}
+  .qblk{margin-top:20px}
+  pre{font-family:var(--mono);font-size:12px;line-height:1.7;
+       background:#16211d;color:#dce6e1;padding:16px 18px;
+       border-radius:var(--r);overflow-x:auto;margin:0;
+       letter-spacing:-.01em}
+  .tabs{display:flex;gap:6px;align-items:center}
+  .tab{padding:5px 11px;border:1px solid var(--line);border-radius:7px;
+       background:var(--surface);color:var(--dim);font-size:12px;font-weight:400}
+  .tab:hover{background:var(--brand-tint);color:var(--brand)}
+  .tab.on{background:var(--brand-tint);color:var(--brand);
+       border-color:var(--brand-line);font-weight:600}
+  code{font-family:var(--mono);font-size:11.5px;background:var(--brand-tint);
+       color:var(--brand);padding:1px 5px;border-radius:4px}
+
+  /* ── status text ─────────────────────────────────────────────────────── */
+  .muted{color:var(--body);font-size:13px}
+  .err{color:var(--bad)}
+  .tag{display:inline-block;font-size:11px;font-weight:600;padding:3px 11px;
+       border-radius:999px;background:var(--brand-tint);color:var(--brand);
+       margin-bottom:11px;letter-spacing:.03em}
+  .tag.brass{background:var(--warn-tint);color:var(--warn)}
+  .tag.err{background:var(--bad-tint);color:var(--bad)}
+  .spin{display:inline-block;width:13px;height:13px;
+       border:2px solid var(--line);border-top-color:var(--brand);
+       border-radius:50%;animation:s .65s linear infinite;
+       vertical-align:-2px;margin-right:9px}
   @keyframes s{to{transform:rotate(360deg)}}
+
+  /* ── the role screen ─────────────────────────────────────────────────── */
+  .gate{flex:1 1 auto;overflow-y:auto;display:flex;align-items:center;
+       justify-content:center;padding:32px 24px}
+  .gate .box{width:100%;max-width:480px}
+  .gate h2{margin:0 0 8px;font:600 24px/1.3 "Inter",sans-serif;
+       letter-spacing:-.026em}
+  .gate .lede{color:var(--body);font-size:14px;line-height:1.6;
+       margin-bottom:26px}
+  .gate .panel{background:var(--surface);border:1px solid var(--line);
+       border-radius:var(--r-lg);padding:22px 24px;box-shadow:var(--shadow-lg)}
+  .picker{margin-bottom:20px}
+  .picker:last-of-type{margin-bottom:14px}
+  .picker h4{margin:0 0 10px;font:600 13px/1.4 "Inter",sans-serif;
+       color:var(--ink);letter-spacing:-.005em}
+  .picker .hint{color:var(--dim);font-size:12.5px;margin:-6px 0 10px}
+
+  /* ── report cards ────────────────────────────────────────────────────── */
+  .reps{display:grid;gap:10px;margin-top:14px}
+  .rep{display:block;text-align:left;width:100%;padding:15px 17px;
+       border:1px solid var(--line);border-radius:var(--r-lg);
+       background:var(--surface);color:var(--ink);cursor:pointer;font-weight:400;
+       box-shadow:var(--shadow);
+       transition:border-color .14s,box-shadow .14s,transform .14s}
+  .rep:hover{border-color:var(--brand-line);box-shadow:var(--shadow-lg);
+       transform:translateY(-1px)}
+  .rep .nm{font:600 14.5px/1.4 "Inter",sans-serif;display:block;
+       letter-spacing:-.015em}
+  .rep .ds{color:var(--body);font-size:12.5px;line-height:1.55;display:block;
+       margin-top:5px;white-space:normal}
+  .rep .tbls{display:flex;flex-wrap:wrap;gap:5px;margin-top:11px}
+  .rep .tbls .t{font-size:11px;color:var(--body);background:var(--sunk);
+       border:1px solid var(--line-soft);border-radius:999px;padding:3px 10px}
+  .rep:hover .tbls .t{background:var(--brand-tint);border-color:var(--brand-line);
+       color:var(--brand)}
+  .rep .meta{display:block;margin-top:11px;font-size:11px;color:var(--dim)}
+  .rep .meta b{font-weight:600;color:var(--brand)}
+  .p0 b{color:var(--brand)}
+  .p1 b{color:var(--warn)}
+
+  /* The tables a report will produce — what you are agreeing to build. */
+  .tlist{margin:4px 0 0;padding-left:22px;font-size:13.5px;color:var(--ink)}
+  .tlist li{margin:6px 0}
+  .tlist li span{display:block;color:var(--body);font-size:12.5px;
+       line-height:1.5}
+  .assumed{font-size:10.5px;font-weight:600;color:var(--warn);
+       background:var(--warn-tint);border-radius:999px;padding:2px 9px;
+       margin-left:7px;letter-spacing:.02em;text-transform:none}
+  input.extra{width:100%;padding:10px 14px;border:1px solid var(--line);
+       border-radius:var(--r);background:var(--surface);font:14px inherit;
+       color:var(--ink)}
 </style>
 </head>
 <body>
-<header><div class="wrap">
-  <h1>Ask the CRM</h1>
-  <div class="sub">A business question becomes verified SQL, runs against Sangam CRM, and shows you exactly what ran.</div>
-  <div class="status" id="status">checking…</div>
-</div></header>
 
-<main><div class="wrap">
-  <div class="askbar">
-    <input type="text" id="q" autocomplete="off"
-           placeholder="e.g. show me source-wise lead performance this year">
-    <button id="askBtn">Ask</button>
-  </div>
+<div class="bar">
+  <span class="brand">Ask your CRM<span>Sangam CRM</span></span>
+  <span class="right" id="who"></span>
+</div>
+
+<!-- Screen one. Which reports are worth showing depends entirely on who is
+     asking, so this is answered before anything else appears — and then it is
+     gone, reduced to the chip in the bar above. -->
+<div class="gate" id="gate"><div class="box" id="gateBox"></div></div>
+
+<div class="stream" id="scroll" hidden><div class="wrap">
   <div id="thread"></div>
-</div></main>
+</div></div>
+
+<div class="composer" id="foot" hidden>
+  <div class="box">
+    <input type="text" id="q" autocomplete="off"
+           placeholder="Ask anything about your sales data…">
+    <button class="send" id="askBtn">Ask</button>
+  </div>
+  <div class="under">
+    <button class="link" id="showReps">Suggested reports</button>
+    <span class="st" id="status">checking…</span>
+  </div>
+</div>
 
 <script>
 const $ = s => document.querySelector(s);
 const thread = $('#thread');
 let sessionId = '';
 let busy = false;
+// How many questions this conversation has asked, and what has been settled —
+// so a question can say where it sits in the ladder instead of arriving as
+// one more anonymous box.
+let step = 0;
+let settled = [];
+// The menu the person is choosing from, and the ask it was built for — the
+// server looks a chosen reading up under both.
+let viewSet = [];
+let lastAsk = '';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g,
   c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -113,15 +326,43 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g,
 // error, payload, traceback) is written to logs/errors.jsonl. Point at it.
 function logHint(res) {
   if (!res.error_ref) return '';
-  return `<div class="muted" style="margin-top:8px">Full detail logged as ref
-    <b>${esc(res.error_ref)}</b> — read it with
+  return `<div class="muted" style="margin-top:8px">The full details are saved under reference
+    <b>${esc(res.error_ref)}</b>. Our team can check it with
     <code>python3 app/errlog.py</code></div>`;
 }
 
-function card(html, cls = '') {
+// One turn from the tool. A plain block on the page, headed by who is speaking.
+function say(html, cls = '', head = '') {
   const d = document.createElement('div');
-  d.className = 'card ' + cls;
-  d.innerHTML = html;
+  d.className = 'msg ' + cls;
+  d.innerHTML = `<div class="head"><span class="nm">Sanjay</span>${head}</div>${html}`;
+  thread.appendChild(d);
+  d.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+  return d;
+}
+
+// A turn that keeps changing as the person fills it in. Appended to the
+// conversation ONCE; every redraw replaces only its inner content, so the
+// page does not move under the hand that is clicking.
+function liveCard() {
+  const d = document.createElement('div');
+  d.className = 'msg';
+  thread.appendChild(d);
+  let first = true;
+  return (html) => {
+    d.innerHTML = `<div class="head"><span class="nm">Sanjay</span></div>${html}`;
+    if (first) { d.scrollIntoView({behavior: 'smooth', block: 'nearest'}); first = false; }
+    return d;
+  };
+}
+
+// One turn from the user. Given a shape, because it is the thing the eye
+// scrolls back to look for.
+function said(text, sub) {
+  const d = document.createElement('div');
+  d.className = 'msg user';
+  d.innerHTML = `<div class="bubble">${esc(text)}
+    ${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>`;
   thread.appendChild(d);
   d.scrollIntoView({behavior: 'smooth', block: 'nearest'});
   return d;
@@ -130,7 +371,7 @@ function card(html, cls = '') {
 function setBusy(on, label) {
   busy = on;
   $('#askBtn').disabled = on;
-  if (on) card(`<span class="spin"></span><span class="muted">${esc(label)}</span>`, 'pending');
+  if (on) say(`<span class="spin"></span><span class="muted">${esc(label)}</span>`, 'pending');
   else document.querySelectorAll('.pending').forEach(n => n.remove());
 }
 
@@ -146,34 +387,82 @@ async function post(path, body) {
 async function loadStatus() {
   try {
     const s = await fetch('/api/status').then(r => r.json());
-    let t = `schema <b>${s.modules}</b> modules · <b>${s.fields}</b> fields`
-          + ` · model <b>${esc(s.model)}</b> via <b>${esc(s.provider)}</b>`
-          + ` · crm <b>${esc(s.crm)}</b>`;
-    if (!s.ready) t += ` · <span style="color:#8c3b2e">missing: ${esc(s.missing.join(', '))}</span>`;
+    let t = esc(s.model);
+    if (!s.ready) t += ` · <span class="err">not set up: ${esc(s.missing.join(', '))}</span>`;
     $('#status').innerHTML = t;
-  } catch { $('#status').textContent = 'backend not reachable'; }
+  } catch { $('#status').textContent = 'tool is not reachable'; }
+}
+
+// An option reads "Proposal / Price Quote (Proposal_Price Quote) · 1,204":
+// the CRM's own screen label, the value the query needs, and how many records
+// carry it. Shown at three weights so the label is what the eye lands on.
+function optionHtml(text) {
+  const m = String(text).match(/^(.*?)(?:\s*\(([^()]*)\))?(?:\s*·\s*([\d,]+))?$/);
+  if (!m) return esc(text);
+  return esc(m[1].trim())
+    + (m[2] ? ` <span class="bk">(${esc(m[2])})</span>` : '')
+    + (m[3] ? ` <span class="n">${esc(m[3])}</span>` : '');
+}
+
+function settledHtml() {
+  if (!settled.length) return '';
+  return `<div class="settled">So far:
+    ${settled.map(s => `<span class="s">${esc(s)}</span>`).join('')}</div>`;
 }
 
 function render(res) {
   if (res.session_id) sessionId = res.session_id;
 
   if (res.action === 'error' || (res.error && !res.results)) {
-    return card(`<span class="tag err">Problem</span>
-      <div class="err">${esc(res.error)}</div>${logHint(res)}`);
+    return say(`<div class="err">${esc(res.error)}</div>${logHint(res)}`);
+  }
+
+  // "Sales report" is three different reports. Rather than guess which was
+  // meant, the tool offers the readings it could be and lets the person pick.
+  // Each option shows the TABLES it will produce, so the choice is made on
+  // what comes back rather than on a title.
+  if (res.action === 'views') {
+    lastAsk = res.ask || lastAsk;
+    viewSet = res.views || [];
+    const who = (listedFor || profile).role;
+    const head = res.ask
+      ? `<p class="qn">Which of these did you mean?</p>
+         <div class="why">You asked for “${esc(res.ask)}”. These are the closest
+           reports I can build for you — pick one and change anything you like
+           before it runs.</div>`
+      : `<p class="qn">Here is what a ${esc(labelOf(ROLE_CHOICES, who).toLowerCase())} should be looking at.</p>
+         <div class="why">Four reports that cover the job between them. Pick one
+           and I will show you exactly what goes into it — or type your own
+           question below at any time.</div>`;
+    const el = say(`${head}
+      <div class="reps">${viewSet.map((v, i) => `
+        <button class="rep" data-view="${i}">
+          <span class="nm">${esc(v.name)}</span>
+          <span class="ds">${esc(v.answers)}</span>
+          <span class="tbls">${v.metrics.map(m =>
+            `<span class="t">${esc(m.name)}</span>`).join('')}</span>
+          <span class="meta"><b>${v.metrics.length} tables</b></span>
+        </button>`).join('')}</div>`);
+    el.querySelectorAll('[data-view]').forEach(b =>
+      b.onclick = () => drawViewParams(viewSet[b.dataset.view]));
+    return el;
   }
 
   if (res.action === 'clarify') {
-    const rung = {C: 'Missing detail', B: 'Which reading?', A: 'Tell me more'}[res.rung] || 'Question';
+    step += 1;
+    const many = false;   // the ladder asks one thing at a time, always
     const opts = (res.options || []).map(o =>
-      `<button class="opt" data-a="${esc(o)}">${esc(o)}</button>`).join('');
-    const el = card(`<span class="tag">${esc(rung)} · rung ${esc(res.rung)}</span>
-      <p class="q">${esc(res.question)}</p>
+      `<button class="opt" data-a="${esc(o)}">${optionHtml(o)}</button>`).join('');
+    const el = say(`${settledHtml()}
+      <p class="qn">${esc(res.question)}</p>
       ${res.why ? `<div class="why">${esc(res.why)}</div>` : ''}
+      ${opts ? `<div class="pick">${many ? 'Pick as many as you need' : 'Choose one'}</div>` : ''}
       <div class="opts">${opts}</div>
-      <div class="askbar">
-        <input type="text" class="freetext" placeholder="or answer in your own words">
+      <div class="row">
+        <input type="text" class="freetext" placeholder="Or answer in your own words">
         <button class="ghost send">Send</button>
-      </div>`);
+      </div>`, '', `<span class="step">Question <b>${step}</b>${
+        step === 1 ? ' — just a couple before I run it' : ''}</span>`);
     el.querySelectorAll('.opt').forEach(b =>
       b.onclick = () => reply(b.dataset.a));
     const box = el.querySelector('.freetext');
@@ -183,19 +472,26 @@ function render(res) {
     return el;
   }
 
+  // A confirmation is read in two seconds or it is not read at all. One
+  // sentence saying what comes back, then what it contains and what it is
+  // limited to — same shape, same weight, so the eye can compare them.
   if (res.action === 'summarize') {
-    const list = a => (a || []).map(x => `<li>${esc(x)}</li>`).join('');
-    const el = card(`<span class="tag ${res.needs_input ? 'err' : 'brass'}">
-        ${res.needs_input ? 'Before I run it · needs input' : 'Before I run it'}</span>
-      <p class="q">${esc(res.summary)}</p>
-      ${res.unresolved?.length ? `<div class="muted" style="color:#8c3b2e">
-         Still unresolved — answer below, or confirm to run without it:</div>
-         <ul>${list(res.unresolved)}</ul>` : ''}
-      ${res.produces?.length ? `<div class="muted">Produces:</div><ul>${list(res.produces)}</ul>` : ''}
-      ${res.filters?.length ? `<div class="muted" style="margin-top:8px">Filters:</div><ul>${list(res.filters)}</ul>` : ''}
-      <div class="askbar" style="margin-top:16px;margin-bottom:0">
-        <button class="confirm">Confirm &amp; run</button>
-        <input type="text" class="freetext" placeholder="or add a condition first">
+    const pills = a => (a || []).map(x => `<span class="pill">${esc(x)}</span>`).join('');
+    const fact = (k, a) => (a || []).length
+      ? `<div class="fact"><span class="k">${k}</span><span class="v">${pills(a)}</span></div>` : '';
+    const el = say(`<span class="tag ${res.needs_input ? 'err' : 'brass'}">
+        ${res.needs_input ? 'Please check this first' : 'Ready to run'}</span>
+      <p class="qn">${esc(res.summary)}</p>
+      ${res.unresolved?.length ? `<div class="why err">These points are still open.
+         Answer below, or go ahead without them:</div>
+         <ul>${(res.unresolved || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      <div class="facts">
+        ${fact('You will get', res.produces)}
+        ${fact('Limited to', res.filters)}
+      </div>
+      <div class="row" style="margin-top:16px">
+        <button class="confirm">Yes, run it</button>
+        <input type="text" class="freetext" placeholder="Or add one more condition first">
         <button class="ghost send">Add</button>
       </div>`);
     el.querySelector('.confirm').onclick = confirmRun;
@@ -210,48 +506,75 @@ function render(res) {
     // metrics cannot be joined without distorting the counts. Each gets its
     // own SQL pane and table; a single query is just the one-block case.
     const blocks = res.results || [];
-    let html = `<span class="tag">Generated SQL</span>`;
-    if (res.explanation) html += `<p class="q">${esc(res.explanation)}</p>`;
+    let html = '';
+    if (res.explanation) html += `<p class="qn">${esc(res.explanation)}</p>`;
     // Whole-request failure (no credentials, say) — a per-query failure lands
     // in its own block instead.
     if (res.error && !blocks.some(b => b.error))
       html += `<div class="err" style="margin-top:10px">${esc(res.error)}</div>${logHint(res)}`;
     if (blocks.length > 1)
-      html += `<p class="muted">${blocks.length} queries — the metrics live on
-        different record types, so joining them would distort the counts.</p>`;
+      html += `<p class="muted">This needed ${blocks.length} separate queries. The figures sit on
+        different types of records, so putting them in one query would have given you
+        wrong counts.</p>`;
 
     // The combined table IS the answer when there is one; the per-query
     // tables below it are the workings.
     const c = res.combined;
     if (c) {
-      html += `<h3 style="margin:16px 0 6px">All of it, one row per ${esc(c.key.join(' + '))}</h3>
+      html += `<h3 style="margin:18px 0 8px">Everything together, one row for each ${esc(c.key.join(' + '))}</h3>
         <div class="sqlhead">
           <span class="count">${c.rows.length.toLocaleString()} ${esc(c.key.join(' + '))}</span>
-          <span class="muted">merged after the queries ran, on ${esc(c.key.join(' + '))}
-            — a blank cell means no matching record in that query, not zero</span>
+          <span class="muted">put together after the queries ran, on ${esc(c.key.join(' + '))}.
+            A blank cell means there was no matching record in that query — it does
+            not mean zero.</span>
         </div>`;
       if (c.truncated?.length)
-        html += `<div class="err" style="margin-bottom:8px">Partial merge —
-          ${esc(c.truncated.join(' and '))} returned more rows than the limit,
-          so a blank cell there may mean "outside the top ${c.rows.length}"
-          rather than "no record". Narrow the question to be sure.</div>`;
-      html += table(c.columns, c.rows);
-      html += `<h3 style="margin:22px 0 6px">The queries behind it</h3>`;
+        html += `<div class="err" style="margin-bottom:8px">This is not complete. ${esc(c.truncated.join(' and '))} returned more
+          rows than the limit, so a blank cell there may simply mean the record is
+          outside the top ${c.rows.length}, and not that it is missing. Please narrow
+          the question down to be sure.</div>`;
+      html += table(c.columns, c.rows, c.labels);
+      html += `<h3 style="margin:24px 0 8px">The queries behind this</h3>`;
     }
 
+    // The DATA is the answer; the SQL is the receipt. Every table gets its
+    // own title and stands on its own; ALL the queries fold away together
+    // into one place at the end, so reading the fifth table never means
+    // scrolling past five panes of SQL to reach it.
+    blocks.forEach((b, i) => {
+      html += `<div class="blk">`;
+      html += `<h3>${esc(b.label || `Table ${i + 1}`)}</h3>`;
+
+      if (b.error) {
+        html += `<div><span class="tag err">This table could not be built</span>
+          <div class="err">${esc(b.error)}</div>${logHint(b)}</div>`;
+      } else if (b.rows) {
+        html += `<div class="sqlhead">
+          <span class="count">${Number(b.count).toLocaleString()} ${esc(b.count_label || 'records')}</span>
+          <span class="muted">showing ${b.returned} on this page · ${(b.elapsed_ms / 1000).toFixed(1)}s</span></div>`;
+        html += `<div class="rows" data-rows="${i}">` +
+          (b.rows.length ? table(b.columns, b.rows, b.labels)
+                         : `<div class="muted">This ran properly, but no record matched these conditions.</div>`) +
+          `</div>` + pager(i, b);
+      }
+      html += `</div>`;
+    });
+
+    html += `<details class="proof"><summary>Show the ${blocks.length}
+      quer${blocks.length === 1 ? 'y' : 'ies'} behind this</summary>
+      <div class="muted" style="margin:10px 0">Checked against your CRM's own
+        fields before running${res.repairs
+          ? ` · corrected ${res.repairs} time(s) automatically` : ''}.</div>`;
     blocks.forEach((b, i) => {
       const payload = b.api_payload ? JSON.stringify(b.api_payload, null, 2) : '';
-      if (b.label) html += `<h3 style="margin:18px 0 6px">${esc(b.label)}</h3>`;
-      html += `<div class="sqlhead" data-q="${i}">
-        <span class="muted">verified against the schema
-          ${(i === 0 && res.repairs) ? `· ${res.repairs} auto-repair(s)` : ''}</span>
-        <span class="tabs">
-          <button class="tab on" data-t="sql">Readable SQL</button>
-          <button class="tab" data-t="api">Sent to API</button>
-          <button class="ghost copy">Copy</button>
-        </span></div>
+      html += `<div class="qblk"><div class="sqlhead" data-q="${i}">
+          <span class="muted"><b>${esc(b.label || `Table ${i + 1}`)}</b></span>
+          <span class="tabs">
+            <button class="tab on" data-t="sql">The query</button>
+            <button class="tab" data-t="api">What was sent</button>
+            <button class="ghost copy">Copy</button>
+          </span></div>
         <pre class="pane" data-q="${i}" data-p="sql">${esc(b.sql)}</pre>`;
-
       if (payload) {
         html += `<div class="pane" data-q="${i}" data-p="api" hidden>
           <div class="muted" style="margin-bottom:6px">${esc(res.api_endpoint || 'POST /api/v2/custom-query')}
@@ -260,24 +583,15 @@ function render(res) {
             <code>query</code>.</div>
           <pre>${esc(payload)}</pre></div>`;
       }
-
-      if (b.error) {
-        html += `<div style="margin-top:14px"><span class="tag err">Did not run</span>
-          <div class="err">${esc(b.error)}</div>${logHint(b)}</div>`;
-      } else if (b.rows) {
-        html += `<div class="sqlhead" style="margin-top:18px">
-          <span class="count">${Number(b.count).toLocaleString()} ${esc(b.count_label || 'records')}</span>
-          <span class="muted">showing ${b.returned} · ${b.elapsed_ms} ms</span></div>`;
-        html += b.rows.length ? table(b.columns, b.rows)
-                              : `<div class="muted">The query ran and matched no rows.</div>`;
-      }
+      html += `</div>`;
     });
+    html += `</details>`;
 
     if (res.warnings?.length)
-      html += `<ul style="margin-top:10px">${res.warnings.map(w =>
+      html += `<ul style="margin-top:12px">${res.warnings.map(w =>
         `<li>${esc(w)}</li>`).join('')}</ul>`;
 
-    const el = card(html);
+    const el = say(html);
     const shown = blocks.map(() => 'sql');       // each block tabs on its own
     el.querySelectorAll('.sqlhead[data-q] .tab').forEach(b => b.onclick = () => {
       const i = b.closest('.sqlhead').dataset.q;
@@ -287,6 +601,7 @@ function render(res) {
       el.querySelectorAll(`.pane[data-q="${i}"]`)
         .forEach(p => p.hidden = p.dataset.p !== shown[i]);
     });
+    wirePager(el, blocks, res.session_id, res.result_id);
     el.querySelectorAll('.copy').forEach(btn => btn.onclick = e => {
       const i = btn.closest('.sqlhead').dataset.q;
       const b = blocks[i];
@@ -298,47 +613,361 @@ function render(res) {
     return el;
   }
 
-  return card(`<pre>${esc(JSON.stringify(res, null, 2))}</pre>`);
+  return say(`<pre>${esc(JSON.stringify(res, null, 2))}</pre>`);
 }
 
-function table(cols, rows) {
-  const head = cols.map(c => `<th>${esc(c)}</th>`).join('');
+// Rows arrive one page at a time: each page is the SAME confirmed query
+// re-fired with a new offset, so paging can never quietly answer a different
+// question. `has_more` is set by the server from "did this page come back
+// full", because the API gives no trustworthy total for a grouped query.
+function pager(i, b) {
+  if (!b.rows || (!b.offset && !b.has_more)) return '';   // one short page: no pager
+  const from = (b.offset || 0) + 1, to = (b.offset || 0) + b.returned;
+  return `<div class="sqlhead pager" data-pg="${i}" style="margin-top:10px">
+    <span class="muted">rows ${from.toLocaleString()}–${to.toLocaleString()}</span>
+    <span class="tabs">
+      <button class="ghost prev" ${b.offset ? '' : 'disabled'}>Previous page</button>
+      <button class="ghost next" ${b.has_more ? '' : 'disabled'}>Next page</button>
+    </span></div>`;
+}
+
+// Pages already fetched, keyed block+offset. A page is the same query at the
+// same offset, so going back has nothing to re-ask the CRM for — and the CRM
+// takes a second or more per call.
+const pageCache = new Map();
+
+function wirePager(el, blocks, sessionId, resultId) {
+  el.querySelectorAll('.pager').forEach(bar => {
+    const i = bar.dataset.pg;
+    const swap = (nb) => {
+      blocks[i] = Object.assign(blocks[i], nb);
+      const host = el.querySelector(`.rows[data-rows="${i}"]`);
+      if (host) host.innerHTML = nb.rows.length
+        ? table(nb.columns, nb.rows, nb.labels)
+        : '<div class="muted">There are no more records.</div>';
+      bar.outerHTML = pager(i, blocks[i]);
+      wirePager(el, blocks, sessionId, resultId);        // the bar was replaced
+    };
+
+    bar.querySelectorAll('button').forEach(btn => btn.onclick = async () => {
+      const b = blocks[i];
+      const size = b.page_size || b.returned || 15;
+      const next = btn.classList.contains('next')
+        ? (b.offset || 0) + size
+        : Math.max(0, (b.offset || 0) - size);
+
+      const key = `${resultId || ''}|${i}|${next}`;
+      if (pageCache.has(key)) return swap(pageCache.get(key));
+
+      // A page takes a second or more upstream. Say so, on the bar that was
+      // clicked — the global busy message sits at the bottom of the thread and
+      // an answer higher up would appear to have simply frozen.
+      const host = el.querySelector(`.rows[data-rows="${i}"]`);
+      const note = bar.querySelector('.muted');
+      const wasNote = note ? note.innerHTML : '';
+      bar.querySelectorAll('button').forEach(x => x.disabled = true);
+      if (host) host.classList.add('loading');
+      if (note) note.innerHTML = `<span class="spin"></span>Fetching records…`;
+
+      const done = (msg) => {
+        if (host) host.classList.remove('loading');
+        bar.querySelectorAll('button').forEach(x => x.disabled = false);
+        if (note) note.innerHTML = msg || wasNote;
+      };
+
+      try {
+        const r = await fetch('/api/page', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({session_id: sessionId, offset: next,
+                                result_id: resultId || '', block: Number(i)})
+        });
+        const data = await r.json();
+        const nb = (data.results || [])[i];
+        // Silence was the old behaviour here: the buttons came back enabled
+        // and nothing said why the rows had not moved.
+        if (!nb || nb.error || data.error)
+          return done(`<span class="err">${esc(nb?.error || data.error
+                       || 'This page could not be fetched. Please try again.')}</span>`);
+        pageCache.set(key, nb);
+        done();
+        swap(nb);
+      } catch (e) {
+        done('<span class="err">The tool could not be reached. Please try again.</span>');
+      }
+    });
+  });
+}
+
+// Headers carry the CRM's own label — the user has never seen
+// `product_sub_category`, only "Product Category". The SQL pane above still
+// shows the backend name, because that is the query that actually ran.
+// A column is numeric if its values are — decided from the rows rather than
+// the name, because the amount columns arrive already formatted ("₹2.47 crore")
+// and a name check would miss them.
+const NUMERIC = /^-?[₹]?[\d,]+(\.\d+)?( (lakh|crore))?%?$/;
+
+function numericColumns(cols, rows) {
+  const out = new Set();
+  cols.forEach(c => {
+    const seen = rows.map(r => r[c]).filter(v => v !== null && v !== '' && v !== '—');
+    if (seen.length && seen.every(v => NUMERIC.test(String(v)))) out.add(c);
+  });
+  return out;
+}
+
+function table(cols, rows, labels) {
+  const nums = numericColumns(cols, rows);
+  const head = cols.map(c =>
+    `<th class="${nums.has(c) ? 'num' : ''}" title="${esc(c)}"
+      >${esc((labels && labels[c]) || c)}</th>`).join('');
   const body = rows.map(r =>
-    `<tr>${cols.map(c => `<td>${esc(r[c])}</td>`).join('')}</tr>`).join('');
+    `<tr>${cols.map(c => {
+      const v = r[c];
+      const cls = [nums.has(c) ? 'num' : '', (v === '—' || v === null || v === '') ? 'blank' : '']
+        .filter(Boolean).join(' ');
+      return `<td class="${cls}">${esc(v === null || v === '' ? '—' : v)}</td>`;
+    }).join('')}</tr>`).join('');
   return `<div class="tablewrap"><table><thead><tr>${head}</tr></thead>
           <tbody>${body}</tbody></table></div>`;
+}
+
+function startFresh() {
+  thread.innerHTML = '';
+  sessionId = '';
+  step = 0;
+  settled = [];
 }
 
 async function ask() {
   const q = $('#q').value.trim();
   if (!q || busy) return;
-  thread.innerHTML = '';
-  sessionId = '';
-  card(`<span class="tag">You asked</span><p class="q">${esc(q)}</p>`);
-  setBusy(true, 'reading the schema…');
-  try { render(await post('/api/ask', {question: q})); }
-  catch { card('<span class="tag err">Problem</span><div class="err">Could not reach the backend.</div>'); }
+  startFresh();
+  $('#q').value = '';
+  said(q);
+  setBusy(true, 'Working on it…');
+  lastAsk = q;
+  try { render(await post('/api/ask',
+    {question: q, ...(listedFor || profile)})); }
+  catch { say('<div class="err">The tool could not be reached. Please check that it is running, and try again.</div>'); }
   finally { setBusy(false); }
 }
 
 async function reply(answer) {
   if (busy) return;
-  card(`<span class="tag">You answered</span><p class="q">${esc(answer)}</p>`);
-  setBusy(true, 'thinking…');
+  said(answer);
+  settled.push(answer.length > 42 ? answer.slice(0, 40) + '…' : answer);
+  setBusy(true, 'Thinking…');
   try { render(await post('/api/reply', {session_id: sessionId, answer})); }
   finally { setBusy(false); }
 }
 
 async function confirmRun() {
   if (busy) return;
-  setBusy(true, 'generating, verifying, running…');
+  setBusy(true, 'Preparing the query, checking it and running it…');
   try { render(await post('/api/confirm', {session_id: sessionId})); }
   finally { setBusy(false); }
 }
 
+// ---------------------------------------------------------------------------
+// Who is asking, and the reports worth their while
+// ---------------------------------------------------------------------------
+// The chat box assumes you already know what to ask. Someone opening the tool
+// for the first time does not — so the role screen comes first, and once it is
+// answered it is gone: the answer lives as a chip in the top bar, and the
+// conversation takes the whole window.
+
+const profile = {role: '', department: 'sales', person: ''};
+// The profile the current list was built under. `profile` keeps changing as
+// the user tries the role chips, and a report belongs to the profile it was
+// SUGGESTED for — sending the live one made a perfectly valid report come back
+// as "those suggestions have expired".
+let listedFor = null;
+
+const ROLE_CHOICES = [
+  ['director', 'Director / MD'],
+  ['sales_manager', 'Sales Manager'],
+  ['sales_executive', 'Sales Executive'],
+];
+const DEPT_CHOICES = [
+  ['sales', 'Sales', true],
+  ['service', 'Service', false],
+  ['project', 'Project', false],
+];
+
+function labelOf(choices, key) {
+  const found = choices.filter(r => r[0] === key)[0];
+  return found ? found[1] : key;
+}
+
+function chips(name, choices, chosen) {
+  return choices.map(([key, label, live]) =>
+    `<button class="opt ${chosen === key ? 'on' : ''}" data-${name}="${esc(key)}"
+      ${live === false ? 'disabled title="Coming soon"' : ''}
+      >${esc(label)}${live === false ? ' · coming soon' : ''}</button>`).join('');
+}
+
+function showGate(on) {
+  $('#gate').hidden = !on;
+  $('#scroll').hidden = on;
+  $('#foot').hidden = on;
+}
+
+// Once answered, who you are is one line in the corner — role, department and
+// name — with the way back beside it. Not a panel taking up the screen.
+function drawWho() {
+  const p = listedFor || profile;
+  if (!p.role) { $('#who').innerHTML = ''; return; }
+  $('#who').innerHTML = `<span class="who">
+      <b>${esc(labelOf(ROLE_CHOICES, p.role))}</b>
+      <span class="sep">|</span>${esc(labelOf(DEPT_CHOICES, p.department))}
+      ${p.person ? `<span class="sep">|</span>${esc(p.person)}` : ''}
+      <button id="changeWho">Change</button></span>`;
+  $('#changeWho').onclick = () => { showGate(true); drawGate(); };
+}
+
+function drawGate(note) {
+  $('#gateBox').innerHTML = `
+    <h2>Welcome. Who is asking?</h2>
+    <div class="lede">The same figure means different things to different people.
+      Tell us your role and department, and every report will be shaped for
+      you.</div>
+    <div class="panel">
+      <div class="picker">
+        <h4>What is your role?</h4>
+        <div class="opts">${chips('role', ROLE_CHOICES, profile.role)}</div>
+      </div>
+      <div class="picker">
+        <h4>Which department?</h4>
+        <div class="opts">${chips('dept', DEPT_CHOICES, profile.department)}</div>
+      </div>
+      ${note ? `<div class="err" style="margin-bottom:12px">${esc(note)}</div>` : ''}
+      <div class="row">
+        <button id="goProfile" ${profile.role ? '' : 'disabled'}>Continue</button>
+      </div>
+    </div>`;
+
+  const box = $('#gateBox');
+  box.querySelectorAll('[data-role]').forEach(b => b.onclick = () => {
+    profile.role = b.dataset.role; drawGate();
+  });
+  box.querySelectorAll('[data-dept]').forEach(b => b.onclick = () => {
+    profile.department = b.dataset.dept; drawGate();
+  });
+  box.querySelector('#goProfile').onclick = () => loadReports();
+}
+
+async function loadReports(refresh) {
+  // Straight through to the conversation. The reports take a few seconds to
+  // prepare and the ask box works while they arrive.
+  showGate(false);
+  drawWho();
+  startFresh();
+  say(`<span class="spin"></span><span class="muted">Preparing the reports for your role…</span>`,
+      'pending');
+  let res;
+  try {
+    res = await post('/api/profile', {...profile, refresh: !!refresh});
+  } catch {
+    showGate(true);
+    return drawGate('The tool could not be reached. Please try again.');
+  }
+  document.querySelectorAll('.pending').forEach(n => n.remove());
+  if (res.error || !(res.views || []).length) {
+    showGate(true);
+    return drawGate(res.error || 'No reports could be prepared for this role just now.');
+  }
+  listedFor = {role: res.role, department: res.department, person: res.person};
+  drawWho();
+  render(res);
+  $('#q').focus();
+}
+
+// The chosen report, with every choice already made. The person changes what
+// they disagree with and builds — there is no second menu underneath this, and
+// no blank field standing between them and the report.
+function drawViewParams(view) {
+  const chosen = {};
+  (view.parameters || []).forEach(p => {
+    chosen[p.key] = Array.isArray(p.default) ? [...p.default] : p.default;
+  });
+  let extra = '';
+
+  const paint = liveCard();
+  const draw = () => {
+    const params = view.parameters || [];
+    const host = paint(`
+      <p class="qn">${esc(view.name)}</p>
+      <div class="why">${esc(view.answers)}</div>
+
+      <div class="pick">The ${view.metrics.length} tables you will get</div>
+      <ol class="tlist">${view.metrics.map(m =>
+        `<li>${esc(m.name)}${m.shows ? `<span>${esc(m.shows)}</span>` : ''}</li>`).join('')}</ol>
+
+      ${params.length ? `<div class="pick" style="margin-top:20px">Built with these — change anything you disagree with</div>` : ''}
+      ${params.map(p => `
+        <div class="picker">
+          <h4>${esc(p.label)}${p.guessed
+            ? ' <span class="assumed">assumed — please check</span>' : ''}</h4>
+          <div class="opts">${p.options.map(o => {
+            const on = p.type === 'many'
+              ? (chosen[p.key] || []).includes(o) : chosen[p.key] === o;
+            return `<button class="opt ${on ? 'on' : ''}" data-k="${esc(p.key)}"
+              data-v="${esc(o)}" data-t="${esc(p.type)}">${optionHtml(o)}</button>`;
+          }).join('')}</div>
+        </div>`).join('')}
+
+      <div class="picker">
+        <h4>Anything else you want in it?</h4>
+        <input type="text" class="extra" placeholder="Optional — for example, only deals above one lakh"
+               value="${esc(extra)}">
+      </div>
+
+      <div class="row" style="margin-top:4px">
+        <button id="runView">Build this report</button>
+        <button class="link" id="backViews">Back to the reports</button>
+      </div>`);
+
+    const box = host.querySelector('.extra');
+    box.oninput = () => { extra = box.value; };
+
+    host.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
+      const {k, v, t} = b.dataset;
+      if (t === 'many') {
+        const have = chosen[k] || [];
+        // Never leave a filter with nothing in it — unticking the last value
+        // would silently mean "no records at all".
+        const next = have.includes(v) ? have.filter(x => x !== v) : [...have, v];
+        chosen[k] = next.length ? next : have;
+      } else chosen[k] = v;
+      draw();
+    });
+    host.querySelector('#backViews').onclick = () => {
+      host.remove();
+      render({action: 'views', ask: lastAsk, views: viewSet});
+    };
+    host.querySelector('#runView').onclick = async () => {
+      if (busy) return;
+      startFresh();
+      said(view.name, view.answers + (extra ? ` · also: ${extra}` : ''));
+      setBusy(true, `Building ${view.metrics.length} tables…`);
+      try { render(await post('/api/view', {view_id: view.id, ask: lastAsk,
+        answers: chosen, extra, ...(listedFor || profile)})); }
+      catch { say('<div class="err">The tool could not be reached. Please try again.</div>'); }
+      finally { setBusy(false); }
+    };
+  };
+  draw();
+}
+
 $('#askBtn').onclick = ask;
 $('#q').onkeydown = e => { if (e.key === 'Enter') ask(); };
+$('#showReps').onclick = () => {
+  if (viewSet.length) { startFresh(); render({action: 'views', ask: lastAsk, views: viewSet}); }
+  else loadReports();
+};
 loadStatus();
+showGate(true);
+drawGate();
 </script>
 </body>
 </html>

@@ -87,6 +87,23 @@ SYSTEM_COLUMNS = {
     "date_modified", "id_c",
 }
 
+# Every audited module has a `<table>_audit` companion holding one row per
+# field change. It is NOT a module, so the metadata export never mentions it —
+# which is why the planner used to answer history questions with "the schema
+# stores only the current status". These seven columns were read off the live
+# database (18 Aug 2026); the SuiteCRM names (before_value_string,
+# date_created, created_by, data_type) do NOT exist here.
+AUDIT_COLUMNS = (
+    "id",           # the audit row's own uuid -- links to nothing
+    "parent_id",    # the record that changed: leads_audit.parent_id = leads.id
+    "field_name",   # which field, e.g. 'status', 'sales_stage'
+    "old_value",    # NULL on a record's first write
+    "new_value",
+    "updated_at",
+    "updated_by",   # user id -- resolve to a name, never show the id
+)
+AUDIT_SUFFIX = "_audit"
+
 
 class FieldHome:
     """Where a field physically lives in MySQL."""
@@ -163,12 +180,21 @@ class Relationship:
 
 
 class SchemaIndex:
-    def __init__(self, modules: dict, relationships: list, tables: dict):
+    def __init__(self, modules: dict, relationships: list, tables: dict,
+                 audit_tables=None, dom_labels=None):
         self.modules: dict[str, Module] = modules
         self.relationships: list[Relationship] = relationships
         self.tables: dict[str, str] = tables  # table_name -> module_name
         self._pivots = {r.pivot for r in relationships if r.pivot}
         self._cstm = {m.cstm_table for m in modules.values() if m.has_cstm}
+        # Measured, not derived: only some modules are audited, and asking for
+        # a `<table>_audit` that does not exist is a 500 rather than an empty
+        # result. Populated by `audit_probe.py`.
+        self._audit = {t.lower() for t in (audit_tables or ())}
+        # dropdown name -> {backend key: the label the CRM shows}. The query
+        # must filter on the key ('00'), but a result table showing '00' to a
+        # sales head is unreadable — this is how it becomes "Decision Maker".
+        self.dom_labels: dict = dom_labels or {}
 
     # ---- question 1: does this table exist? --------------------------------
 
@@ -183,6 +209,8 @@ class SchemaIndex:
             return "pivot"
         if t in self._cstm:
             return "cstm"
+        if t in self._audit:
+            return "audit"
         return None
 
     def module_for_table(self, table: str) -> Optional[Module]:
@@ -193,11 +221,21 @@ class SchemaIndex:
             base = t[: -len("_cstm")]
             if base in self.tables:
                 return self.modules.get(self.tables[base])
+        if t in self._audit:
+            base = t[: -len(AUDIT_SUFFIX)]
+            if base in self.tables:
+                return self.modules.get(self.tables[base])
         return None
 
     # ---- questions 2 & 3: does the field exist, and where does it live? ----
 
     def get_field(self, table: str, field_name: str) -> Optional[Field]:
+        # An audit table's columns are its own seven, not its module's — the
+        # module's field names live in `field_name` as values. Resolving
+        # `leads_audit.status` to the Lead's `status` field would let callers
+        # reason about a column that is not there.
+        if self.is_audit(table):
+            return None
         mod = self.module_for_table(table)
         if not mod:
             return None
@@ -211,6 +249,17 @@ class SchemaIndex:
         if not f or not f.enum:
             return None
         return f.enum_in(period) or f.enum
+
+    def enum_label(self, table: str, field_name: str, key) -> str:
+        """The display label for one dropdown value, or "" if there is none."""
+        f = self.get_field(table, field_name)
+        if not f or not f.dom_name:
+            return ""
+        return (self.dom_labels.get(f.dom_name) or {}).get(str(key), "")
+
+    def enum_field(self, table: str, field_name: str) -> bool:
+        f = self.get_field(table, field_name)
+        return bool(f and f.dom_name and f.dom_name in self.dom_labels)
 
     # ---- pivot lookup ------------------------------------------------------
 
@@ -226,6 +275,23 @@ class SchemaIndex:
     def is_cstm(self, table: str) -> bool:
         return table.lower() in self._cstm
 
+    # ---- audit tables ------------------------------------------------------
+
+    def is_audit(self, table: str) -> bool:
+        return table.lower() in self._audit
+
+    def audit_tables(self) -> set:
+        return set(self._audit)
+
+    def audit_table_for(self, table_or_module: str) -> Optional[str]:
+        """The audit companion of a module, or None if it is not audited."""
+        key = (table_or_module or "").lower()
+        mod = self.modules.get(table_or_module)
+        if mod:
+            key = mod.table.lower()
+        cand = f"{key}{AUDIT_SUFFIX}"
+        return cand if cand in self._audit else None
+
     # ---- persistence -------------------------------------------------------
 
     def to_dict(self) -> dict:
@@ -240,6 +306,8 @@ class SchemaIndex:
             },
             "relationships": [asdict(r) for r in self.relationships],
             "tables": self.tables,
+            "audit_tables": sorted(self._audit),
+            "dom_labels": self.dom_labels,
         }
 
     @classmethod
@@ -250,7 +318,9 @@ class SchemaIndex:
             modules[name] = Module(md["name"], md["table"],
                                    md["total_records"], fields)
         rels = [Relationship(**r) for r in d["relationships"]]
-        return cls(modules, rels, d["tables"])
+        # An index built before audit tables were measured simply has none.
+        return cls(modules, rels, d["tables"], d.get("audit_tables") or [],
+                   d.get("dom_labels") or {})
 
 
 # ---------------------------------------------------------------------------
@@ -485,7 +555,36 @@ def build(json_export: str = JSON_EXPORT,
             fields=fields,
         )
 
-    return SchemaIndex(modules, rels, tables)
+    return SchemaIndex(modules, rels, tables, _measured_audit_tables(),
+                       _dom_labels())
+
+
+def _dom_labels() -> dict:
+    """The CRM's dropdown labels, straight from the live export."""
+    if not os.path.exists(API_EXPORT):
+        return {}
+    try:
+        with open(API_EXPORT) as fh:
+            return json.load(fh).get("dom_labels") or {}
+    except Exception:                                  # noqa: BLE001
+        return {}
+
+
+def _measured_audit_tables() -> list:
+    """Carry the measured audit tables across a rebuild.
+
+    They cannot be derived from the export — the CRM's metadata API lists
+    modules, and `<table>_audit` is not one — so a rebuild would otherwise
+    silently drop them and history questions would start being refused again.
+    Re-measure with `audit_probe.py` when modules change.
+    """
+    if not os.path.exists(CACHE):
+        return []
+    try:
+        with open(CACHE) as fh:
+            return json.load(fh).get("audit_tables") or []
+    except Exception:
+        return []
 
 
 def load(rebuild: bool = False) -> SchemaIndex:

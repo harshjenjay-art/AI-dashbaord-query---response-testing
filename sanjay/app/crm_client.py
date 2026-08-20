@@ -44,10 +44,19 @@ class QueryResult:
     offset: int = 0
     elapsed_ms: int = 0
     grouped: bool = False
+    # Set by the caller from the plan: an aggregate with no GROUP BY. It
+    # cannot be inferred from the rows — the last page of a long list is also
+    # a single row sitting under a large total_records.
+    aggregate: bool = False
 
     @property
     def columns(self) -> list:
         return list(self.rows[0].keys()) if self.rows else []
+
+    @property
+    def single_aggregate(self) -> bool:
+        """One row that IS the answer, rather than one row OF the answer."""
+        return self.aggregate and not self.grouped
 
     @property
     def count(self) -> int:
@@ -56,12 +65,22 @@ class QueryResult:
         On a grouped query `meta.total_records` is the size of the largest
         group, not the number of groups — showing it would be a lie. The row
         count is the honest figure there.
+
+        The same applies to an ungrouped aggregate: the query collapses to one
+        row while `total_records` counts the rows underneath it. On a self-join
+        the two genuinely differ — the recycled-then-converted count returns
+        636 with total_records 707 (join rows, not leads) — and printing 707
+        beside 636 states a number that answers nothing.
         """
-        return len(self.rows) if self.grouped else self.total_records
+        if self.grouped or self.single_aggregate:
+            return len(self.rows)
+        return self.total_records
 
     @property
     def count_label(self) -> str:
-        return "groups" if self.grouped else "records"
+        if self.grouped:
+            return "groups"
+        return "result" if self.single_aggregate else "records"
 
 
 def _sanitize(status: int, body: Any, context: str = "query") -> str:
@@ -123,15 +142,36 @@ class SangamCRMClient:
         resp = await http.post("/api/v2/login", json={
             "user_name": self.username, "password": self.password,
         }, headers={"Accept": "application/json"})
-        if resp.status_code != 200:
+        body = _body(resp)
+
+        # This endpoint answers a REJECTED login with HTTP 200 and the real
+        # status inside the body: {"status":401,"error_message":"Invalid
+        # Credentials"}. Trusting the HTTP code alone sent a failed login down
+        # the "no token in the response" path, which reads as a CRM quirk and
+        # sends you looking at the response shape instead of at the password.
+        # The status that matters is whichever of the two is an error.
+        inner = body.get("status") if isinstance(body, dict) else None
+        try:
+            inner = int(inner)
+        except (TypeError, ValueError):
+            inner = None
+        status = resp.status_code if resp.status_code != 200 else (inner or 200)
+
+        if status != 200:
             import errlog
             errlog.record("crm-login", "login rejected",
-                          status=resp.status_code, detail=resp.text[:2000],
+                          status=status, http_status=resp.status_code,
+                          detail=resp.text[:2000],
                           base_url=self.base_url, username=self.username)
-            raise CRMError(_sanitize(resp.status_code, _body(resp), "login"),
-                           detail=resp.text[:2000], status=resp.status_code)
-        token = _extract_token(_body(resp))
+            raise CRMError(_sanitize(status, body, "login"),
+                           detail=resp.text[:2000], status=status)
+
+        token = _extract_token(body)
         if not token:
+            import errlog
+            errlog.record("crm-login", "login returned 200 with no token",
+                          status=200, detail=resp.text[:2000],
+                          base_url=self.base_url, username=self.username)
             raise CRMError("Signed in, but the CRM returned no bearer token.",
                            detail=resp.text[:2000], status=200)
         self._token = token
@@ -156,7 +196,8 @@ class SangamCRMClient:
     async def custom_query(self, select: str, query: str = "", sort: str = "",
                            order_by: str = "", limit: int = 0,
                            offset: int = 0, grouped: bool = False,
-                           display_sql: str = "") -> QueryResult:
+                           display_sql: str = "",
+                           aggregate: bool = False) -> QueryResult:
         """Run a query and return rows + counts.
 
         `select` is a plain `table.column` list — the endpoint rejects the
@@ -180,6 +221,7 @@ class SangamCRMClient:
         return QueryResult(
             sql=display_sql or select,
             grouped=grouped,
+            aggregate=aggregate,
             rows=body.get("data") or [],
             total_records=int(meta.get("total_records") or 0),
             limit=int(meta.get("limit") or rest["limit"]),

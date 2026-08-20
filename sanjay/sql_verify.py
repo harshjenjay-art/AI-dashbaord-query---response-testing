@@ -126,6 +126,21 @@ def _check_field(table: str, name: str, idx: si.SchemaIndex,
     if kind in ("pivot", None):
         return  # pivot FK columns aren't in the field export; nothing to check
 
+    # An audit table has a fixed seven-column shape of its own — its parent
+    # module's fields are VALUES in `field_name`, not columns. Checking it
+    # against the module would reject every valid audit query, and letting it
+    # through unchecked would pass `leads_audit.before_value_string`, which
+    # the endpoint answers with a 500.
+    if kind == "audit":
+        if name.lower() not in si.AUDIT_COLUMNS:
+            out.append(Finding(
+                "ERROR", "unknown-field",
+                f"`{shown_as}` does not exist on {table}.",
+                f"audit tables have exactly these columns: "
+                f"{', '.join(si.AUDIT_COLUMNS)}. A module field name belongs "
+                f"in `field_name`, e.g. {table}.field_name = '{name}'."))
+        return
+
     mod = idx.module_for_table(table)
     if not mod:
         return
