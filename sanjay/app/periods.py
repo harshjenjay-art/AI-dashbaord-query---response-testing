@@ -204,3 +204,41 @@ def standing(today: date | None = None) -> str:
         "mention the day count in a report name or description — it is why you "
         "chose, not what the report says.",
     ])
+
+
+def window(label: str, today: date | None = None) -> tuple:
+    """One named window as (label, start, end_exclusive), or () if unknown.
+
+    A report definition names its period as a key ("This quarter"); the query
+    needs the dates. Matching on the key rather than the whole label means the
+    definition never has to carry a month name that goes stale.
+    """
+    key = str(label or "").strip().lower()
+    for full, start, end in named(today):
+        if full.lower() == key or full.lower().startswith(key):
+            return (full, start, end)
+    return ()
+
+
+def spell(label: str, today: date | None = None) -> str:
+    """A period as a sentence the planner can filter on."""
+    found = window(label, today)
+    if not found:
+        return str(label or "")
+    full, start, end = found
+    return (f"{full} — from {start} to before {end}" if end
+            else f"{full} — from {start} to today")
+
+
+def short(label: str) -> str:
+    """The period as a title bracket: "This quarter (Jul–Sep 2026)" -> "Jul–Sep 2026".
+
+    The financial-year label spells itself out in full — "FY 2026-27, from
+    01 Apr 2026" — which is right in a prompt, where the model needs the start
+    date, and far too long on a card. Only the name survives here; the exact
+    dates are on the report header, where there is room for them.
+    """
+    text = str(label or "")
+    if "(" in text and text.endswith(")"):
+        text = text[text.index("(") + 1:-1]
+    return text.split(",")[0].strip()

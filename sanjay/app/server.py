@@ -32,12 +32,18 @@ from crm_client import CRMError, SangamCRMClient                 # noqa: E402
 from llm import LLMClient, LLMError                              # noqa: E402
 import activity                                                   # noqa: E402
 import errlog                                                     # noqa: E402
+import grounding                                                  # noqa: E402
 import labels as collabels                                  # noqa: E402
 import querylog                                                   # noqa: E402
-import reports as reportlib
+# reports.py stays for the custom path's parameter grounding — the core
+# report path no longer walks parameters at all (v3.29).
 import views as viewlib                                       # noqa: E402
 import roles                                                      # noqa: E402
+import mod_loop                                                   # noqa: E402
+import periods                                                    # noqa: E402
+import report_definitions as rd                                   # noqa: E402
 import resolve                                                    # noqa: E402
+import router as routerlib                                        # noqa: E402
 import trial                                                      # noqa: E402
 
 log = logging.getLogger("sanjay")
@@ -51,11 +57,13 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 # Prototype-scale state: one process, in memory, lost on restart.
 SESSIONS: dict = {}
-# The reports offered to each (role, department, person), so a selection can be
-# resolved back to the report it was made from rather than trusting the browser
-# to send the whole thing back.
-PROFILES: dict = {}
-VIEWSETS: dict = {}
+# The cards last put on each role's screen, so a click can be resolved back to
+# the report it was made from rather than trusting the browser to send the
+# whole thing back.
+CARDS: dict = {}
+# session id -> the ReportState on screen. A modification changes THIS; it does
+# not start a new report (v3.30).
+REPORTS: dict = {}
 
 
 _index: si.SchemaIndex = None
@@ -80,8 +88,22 @@ async def startup() -> None:
     if moved:
         log.info("archived loose log files: %s", ", ".join(moved))
 
+    # The boot gate. A report naming a field the CRM does not have, or
+    # filtering on a value it has never held, is a promise that cannot be kept
+    # — and it should fail here, at start, rather than at four in the
+    # afternoon in front of whoever clicked it.
+    problems = rd.validate_all(_index)
+    if problems:
+        for problem in problems:
+            log.error("report definition rejected: %s", problem)
+        raise RuntimeError("Report definitions failed schema validation:\n"
+                           + "\n".join(problems))
+    log.info("report definitions: %d reports validated clean",
+             len(rd.ALL_REPORTS))
+
     fields = sum(len(m.fields) for m in _index.modules.values())
     activity.record("start", "Sanjay started",
+                    reports=f"{len(rd.ALL_REPORTS)} validated",
                     model=settings.active_model, provider=settings.llm_provider,
                     crm=settings.crm_base_url,
                     schema=f"{len(_index.modules)} modules, {fields} fields",
@@ -127,38 +149,29 @@ class ProfileRequest(BaseModel):
     role: str = ""
     department: str = "sales"
     # Which sales person is asking. One CRM login is shared by everyone on the
-    # browser, so "me" cannot be inferred — it has to be told to us, and the
-    # Executive reports are wrong for everyone else without it.
+    # browser, so "me" cannot be inferred — it has to be told to us.
     person: str = ""
     refresh: bool = False
 
 
-class ReportRequest(BaseModel):
-    report_id: str
-    answers: dict = {}
+class CardRequest(BaseModel):
+    """A click on one of the five cards. No parameters — that is the point."""
+
+    card_id: str
     role: str = ""
     department: str = "sales"
     person: str = ""
+    # Set only by the router, when the question named a window or a value.
+    period: str = ""
+    filters: list = []
 
 
-class ViewsRequest(BaseModel):
-    ask: str = ""
-    role: str = ""
-    department: str = "sales"
-    person: str = ""
-    refresh: bool = False
-
-
-class ViewRequest(BaseModel):
-    view_id: str
-    ask: str = ""
-    answers: dict = {}
-    # Anything the person added in their own words on the parameter card. The
-    # chips cover the choices we thought of; this covers the ones we did not.
-    extra: str = ""
-    role: str = ""
-    department: str = "sales"
-    person: str = ""
+class ModifyRequest(BaseModel):
+    session_id: str
+    text: str = ""
+    # The answer to an [Add here] / [Switch] or period question, when one was
+    # put up. Everything else arrives as plain text.
+    choice: str = ""
 
 
 class PageRequest(BaseModel):
@@ -178,7 +191,13 @@ class PageRequest(BaseModel):
 
 @app.get("/")
 async def index() -> FileResponse:
-    return FileResponse(os.path.join(STATIC, "index.html"))
+    # Never cached. The whole interface is this one file, so a browser holding
+    # an old copy shows an old tool — and the person reloading has no way to
+    # tell that from a change that did not work. Costs nothing at one file
+    # served locally, and removes a whole class of "I already fixed that".
+    return FileResponse(
+        os.path.join(STATIC, "index.html"),
+        headers={"Cache-Control": "no-store, must-revalidate"})
 
 
 @app.get("/api/status")
@@ -214,12 +233,13 @@ async def people() -> dict:
 
 @app.post("/api/profile")
 async def profile(req: ProfileRequest) -> JSONResponse:
-    """Who is asking — and the four reports that cover their whole job.
+    """Who is asking — and the five things worth their attention.
 
-    These used to be topic cards that opened a second menu. A person opening
-    the tool wants the reports, not a route to them, so what comes back here is
-    the finished article: every table it will show, every parameter already
-    answered, ready to build.
+    Three of the five are this role's job, written down in
+    `report_definitions` so the card and the report cannot drift apart. The
+    other two are found by looking at the live CRM: patterns nobody would have
+    thought to ask for. Each card is a finished report — clicking it builds,
+    with no questions in between.
     """
     role = roles.role_key(req.role)
     department = roles.department_key(req.department)
@@ -229,189 +249,438 @@ async def profile(req: ProfileRequest) -> JSONResponse:
         return _error(f"{roles.DEPARTMENTS[department]['label']} reports are "
                       f"not ready yet. Kindly pick Sales for now.", 400)
 
-    try:
-        found = await viewlib.propose("", role, department, _index, _llm,
-                                      person=person, refresh=req.refresh,
-                                      whole_job=True)
-    except LLMError as exc:
-        ref = errlog.record("profile", str(exc), exc=exc,
-                            role=role, department=department)
-        return _error(f"{exc} (logged as {ref})", 400, ref)
-
+    found = await viewlib.cards(role, _crm if settings.ready else None,
+                                _index, refresh=req.refresh, person=person)
     if not found:
         return _error("No reports could be prepared for this role just now.",
                       400)
 
-    VIEWSETS[_views_key("", role, department, person)] = found
+    CARDS[_profile_key(role, department, person)] = found
     activity.record("profile", f"{roles.ROLES[role]['label']}, "
                                f"{roles.DEPARTMENTS[department]['label']}",
-                    person=person or None, reports=len(found))
-    activity.record("suggested", f"{len(found)} reports prepared",
+                    person=person or None, cards=len(found))
+    activity.record("suggested", f"{len(found)} picked from the pool",
                     role=roles.ROLES[role]["label"],
-                    titles=[f"{v['name']} ({len(v['metrics'])} tables)"
-                            for v in found])
+                    picked=[f"{c['name']} [{c['stage']}]" for c in found])
     return JSONResponse({
-        "action": "views", "ask": "", "views": found,
+        "action": "cards", "cards": found,
         "role": role, "role_label": roles.ROLES[role]["label"],
         "department": department, "person": person,
     })
 
 
-@app.post("/api/report")
-async def report(req: ReportRequest) -> JSONResponse:
-    """A chosen report, with every parameter already answered on one card."""
+@app.post("/api/card")
+async def open_card(req: CardRequest) -> JSONResponse:
+    """A clicked card, straight to tables. No parameter card, no confirmation.
+
+    Every choice that would change a number has already been made — in the
+    report definition, visible in the header as what was assumed. If any of it
+    is wrong the person says so in the chat box underneath and it changes in
+    place (v3.30), which is a far cheaper way to be wrong than five questions
+    before anything appears.
+    """
     role = roles.role_key(req.role)
     department = roles.department_key(req.department)
     person = req.person.strip()
 
-    suggested = PROFILES.get(_profile_key(role, department, person))
-    if not suggested:
-        return _error("Those report suggestions have expired. Kindly pick "
-                      "your role again.", 404)
-    chosen = reportlib.find(suggested, req.report_id)
-    if not chosen:
+    state = viewlib.state_for(req.card_id, role, person=person,
+                              idx=_index)
+    if not state:
         return _error("That report is no longer on the list. Kindly pick "
                       "your role again.", 404)
 
-    # A suggested card is a TOPIC, not a finished report. Clicking it asks the
-    # same thing typing its question would have asked, so the person gets the
-    # same four or five concrete readings and picks the one they meant. Without
-    # this the card would be the one path that still hands back a single table.
-    if not req.answers:
-        return await propose_views(ViewsRequest(
-            ask=chosen.get("question") or chosen.get("name", ""),
-            role=role, department=department, person=person))
+    if req.period:
+        found = periods.window(req.period)
+        if found:
+            state.period = found[0]
+    for item in (req.filters or []):
+        if isinstance(item, dict) and item.get("field") and item.get("values"):
+            state.active_filters[str(item["field"])] = list(item["values"])
+            state.modification_history.append(", ".join(
+                str(v) for v in item["values"]))
 
     session_id = uuid.uuid4().hex
-    convo = reportlib.seed(chosen, req.answers or {}, role, person)
-    SESSIONS[session_id] = convo
-
-    activity.record("report", reportlib.describe(chosen, req.answers or {}),
-                    session=session_id, role=roles.ROLES[role]["label"],
-                    person=person or None, asks=chosen.get("question"))
-    return await _advance(session_id, convo)
-
-
-def _views_key(ask: str, role: str, department: str, person: str) -> str:
-    return f"{ask.strip().lower()}|{role}|{department}|{person.strip().lower()}"
-
-
-@app.post("/api/views")
-async def propose_views(req: ViewsRequest) -> JSONResponse:
-    """What might they have meant? — four or five concrete reports."""
-    ask = req.ask.strip()
-    if not ask:
-        return _error("Tell me what you would like to see.", 400)
-    role = roles.role_key(req.role)
-    department = roles.department_key(req.department)
-    person = req.person.strip()
-
-    try:
-        found = await viewlib.propose(ask, role, department, _index, _llm,
-                                      person=person, refresh=req.refresh)
-    except LLMError as exc:
-        ref = errlog.record("views", str(exc), exc=exc, ask=ask, role=role)
-        return _error(f"{exc} (logged as {ref})", 400, ref)
-
-    if not found:
-        return _error("I could not work out what you might have meant by "
-                      "that. Kindly ask it in a different way.", 400)
-
-    VIEWSETS[_views_key(ask, role, department, person)] = found
-    activity.record("views", f"{len(found)} readings offered for {ask!r}",
+    REPORTS[session_id] = state
+    activity.record("report", viewlib.describe(state), session=session_id,
                     role=roles.ROLES[role]["label"], person=person or None,
-                    titles=[f"{v['name']} ({len(v['metrics'])} tables)"
-                            for v in found])
-    return JSONResponse({"action": "views", "ask": ask, "views": found,
-                         "role": role, "role_label": roles.ROLES[role]["label"],
-                         "department": department, "person": person})
+                    card=req.card_id)
+    return await _build_report(session_id, state)
 
 
-@app.post("/api/view")
-async def run_view(req: ViewRequest) -> JSONResponse:
-    """One chosen reading, with every parameter already answered."""
-    role = roles.role_key(req.role)
-    department = roles.department_key(req.department)
-    person = req.person.strip()
+@app.post("/api/modify")
+async def modify(req: ModifyRequest) -> JSONResponse:
+    """Change the report that is already on screen — in place, not a new one."""
+    state = REPORTS.get(req.session_id)
+    if not state:
+        return _error("That report is no longer open. Kindly pick it again.",
+                      404)
 
-    found = VIEWSETS.get(_views_key(req.ask, role, department, person))
-    chosen = viewlib.find(found, req.view_id)
-    if not chosen:
-        return _error("That choice has expired. Kindly ask again.", 404)
+    if req.choice and state.pending:
+        outcome = mod_loop.resolve_pending(state, req.choice, _index)
+    elif req.choice and periods.window(req.choice):
+        outcome = mod_loop.apply(state, {"intent": "change_period",
+                                         "period": req.choice}, _index)
+    else:
+        text = (req.text or req.choice).strip()
+        if not text:
+            return _error("Tell me what you would like changed.", 400)
+        if text.lower() in ("keep going", "carry on"):
+            return await _report_payload(req.session_id, state,
+                                         say="Carrying on.")
+        if text.lower().startswith("reset"):
+            outcome = mod_loop.apply(state, {"intent": "reset"}, _index)
+        else:
+            try:
+                # The catalog goes with it. Without the field list the model
+                # proposed `opportunities.industry` — a real-sounding field
+                # that lives on accounts and leads, never on deals — and the
+                # validator had to refuse a table the person could reasonably
+                # have expected.
+                intent = await mod_loop.classify(
+                    text, state, _index, _llm,
+                    f"{roles.BUSINESS_CONTEXT}\n\n"
+                    f"# What this CRM holds\n{grounding.catalog(_index)}")
+            except LLMError as exc:
+                ref = errlog.record("modify", str(exc), exc=exc, text=text)
+                return _error(f"{exc} (logged as {ref})", 400, ref)
+            outcome = mod_loop.apply(state, intent, _index)
 
-    session_id = uuid.uuid4().hex
-    convo = viewlib.seed(chosen, req.answers or {}, role, person,
-                         extra=req.extra.strip())
-    # No summary, and no confirm. The build card already showed every table
-    # this report produces and every filter it will apply, and the person
-    # pressed Build against exactly that — asking them to approve a restatement
-    # of what they just read is asking the same question twice. So the
-    # conversation starts CONFIRMED and goes straight to generate, verify, run.
-    convo.confirmed = True
-    SESSIONS[session_id] = convo
+    activity.record("modified", req.text or req.choice,
+                    session=req.session_id, became=state.title(),
+                    result=outcome.get("say") or outcome.get("ask", {}).get(
+                        "question", ""))
 
-    activity.record("view", viewlib.describe(chosen, req.answers or {}),
-                    session=session_id, role=roles.ROLES[role]["label"],
-                    person=person or None)
-    return await _generate_and_run(session_id, convo)
+    # "That is a different report" — hand it back to the router rather than
+    # bending this one into something it is not.
+    if outcome.get("route"):
+        return JSONResponse({"session_id": req.session_id,
+                             "action": "route",
+                             "question": req.text or req.choice})
 
-
-# A question broad enough that answering it means guessing which report was
-# meant. "Sales report" is three different reports; "how many leads did Aditya
-# convert last month" is one. Only the first kind gets the menu — offering five
-# readings of a precise question is noise, and the B-C-A ladder already handles
-# a question that is merely missing a parameter.
-BROAD_WORDS = ("report", "dashboard", "overview", "summary", "performance",
-               "analysis", "review", "health", "status", "insights",
-               "how are we", "how is my", "how am i", "show me everything")
-
-# A question that names a metric and its shape is a question, not a topic.
-# "How many leads did Aditya convert last month" wants one number; offering it
-# five reports would be noise.
-PRECISE_WORDS = ("how many", "how much", "how long", "count", "total of",
-                 "list ", "which ", "who ", "when ", "what is the",
-                 "average", "top ", "compare", "vs ", "versus")
-BROAD_MAX_WORDS = 6
+    if outcome.get("refire"):
+        # A build settles whatever the last few questions were about, so the
+        # ladder starts again from zero for the next thing they ask.
+        state.clarifier_count = 0
+        return await _build_report(req.session_id, state,
+                                   say=outcome.get("say", ""),
+                                   ask=outcome.get("ask"))
+    # Never silence (§8.7.5): every modification comes back as a build, a
+    # question, a set of shapes to pick from, or an honest "cannot". A handler
+    # that returned nothing at all is a bug, and the person would be left
+    # looking at an unchanged report wondering if their words landed.
+    if not (outcome.get("say") or outcome.get("ask")):
+        outcome = mod_loop.unclear(state)
+    return await _report_payload(req.session_id, state,
+                                 say=outcome.get("say", ""),
+                                 ask=outcome.get("ask"))
 
 
-def _is_broad(question: str) -> bool:
-    """Is this a topic to be read back as reports, or a question to answer?
+# ---------------------------------------------------------------------------
+# building a report: generate what is dirty, fire it, lay it out
+# ---------------------------------------------------------------------------
 
-    A topic is short and names a subject — "sales report", "renewals",
-    "pipeline". A question names what it wants counted. The test is deliberately
-    conservative in one direction: anything long, or anything phrased as a
-    question, goes to the B-C-A ladder unchanged.
+async def _build_report(session_id: str, state, say: str = "",
+                        ask: dict = None) -> JSONResponse:
+    """Re-run only the tables that changed, then render the whole screen.
+
+    A period or filter change touches every table; adding one table touches
+    one. Regenerating all six either way cost a model call and six CRM
+    round-trips to answer "hide the by-stage table".
     """
-    text = " ".join(question.lower().split())
-    if any(w in text for w in PRECISE_WORDS):
-        return False
-    if len(text.split()) > BROAD_MAX_WORDS:
-        return False          # long enough to have said what it wants
-    if any(w in text for w in BROAD_WORDS):
-        return True
-    # A bare subject with no verb at all — "renewals", "lead sources", "my
-    # pipeline" — is a topic. Someone typing it has not asked a question yet.
-    return len(text.split()) <= 3
+    wanted = list(state.dirty)
+    if wanted:
+        convo = SESSIONS.get(session_id) if state.asking else None
+        if convo is None:
+            convo = viewlib.seed(state, only=wanted, idx=_index)
+            SESSIONS[session_id] = convo
+        state.asking = False
+        try:
+            convo.confirmed = True
+            reply = await _planner.generate_verified(convo)
+        except LLMError as exc:
+            ref = errlog.record("generate", str(exc), exc=exc,
+                                question=state.question, report=state.title(),
+                                tables=wanted,
+                                last_attempt=getattr(exc, "last_sql", ""),
+                                findings=getattr(exc, "findings", []))
+            return _error(f"{exc} (logged as {ref})", 400, ref)
+
+        if str(reply.get("action")).lower() != "generate":
+            # Almost always a name the CRM holds several of — "Aditya" matches
+            # seven people, and no default is honest there. The question is
+            # legitimate, so it is asked; `report` marks it as belonging to a
+            # report that is mid-build, so the answer comes back through
+            # /api/reply into _build_report and the dashboard survives.
+            state.dirty = wanted
+            state.asking = True
+            return JSONResponse({"session_id": session_id,
+                                 "report": state.title(), **reply})
+
+        plans = reply["plans"]
+        matched = _match_plans(plans, wanted)
+        blocks = [{"label": p.label, "sql": p.display_sql(),
+                   "api_payload": p.api_payload(settings.page_size)}
+                  for p in plans]
+        if settings.ready:
+            await _run_plans(plans, blocks, convo)
+
+        for plan, block, label in zip(plans, blocks, matched):
+            block["label"] = label
+            block["repairs"] = reply.get("repairs", 0)
+            state.plans[label] = plan
+            state.blocks[label] = block
+        state.dirty = []
+        querylog.record_answer(convo, {"results": blocks,
+                                       "explanation": state.title()},
+                               model=settings.active_model)
+        activity.record(
+            "answered", state.title(), session=session_id,
+            model=settings.active_model, asked=state.question,
+            queries=[f"{b.get('label')}: {b.get('count', 0)} "
+                     f"{b.get('count_label', 'records')} · "
+                     f"{b.get('elapsed_ms', 0)} ms"
+                     + (f" · FAILED: {b['error']}" if b.get("error") else "")
+                     for b in blocks],
+            sql="\n\n".join(b["sql"] for b in blocks),
+            repairs=reply.get("repairs") or None)
+
+    return await _report_payload(session_id, state, say=say, ask=ask)
+
+
+def _match_plans(plans: list, wanted: list) -> list:
+    """Each plan back to the table it was written for.
+
+    The planner is told to carry each label verbatim and almost always does;
+    when it does not, position is the honest fallback — the tables were listed
+    in order and it produced them in order.
+    """
+    left = list(wanted)
+    out = []
+    for i, plan in enumerate(plans):
+        label = str(plan.label or "")
+        hit = next((w for w in left if w.lower() == label.lower()), None)
+        if hit is None:
+            hit = next((w for w in left
+                        if w.lower() in label.lower()
+                        or label.lower() in w.lower()), None)
+        if hit is None:
+            hit = left[0] if left else (label or f"Table {i + 1}")
+        if hit in left:
+            left.remove(hit)
+        out.append(hit)
+    return out
+
+
+# A column holding text this long makes a table wide whatever its column count
+# — account names and deal names are what actually force the horizontal scroll.
+LONG_TEXT = 30
+WIDE_COLUMNS = 6
+PACK = 3                  # narrow tables per row at the widest viewport
+
+
+def _layout_for(metric, block: dict) -> str:
+    """Half-width or full — the definition decides, or the shape does."""
+    if metric.layout_hint in ("wide", "narrow"):
+        return metric.layout_hint
+    columns = block.get("columns") or []
+    rows = block.get("rows") or []
+    if len(columns) > WIDE_COLUMNS:
+        return "wide"
+    # Any column carrying long text: a five-column table of account names
+    # needs the full width just as much as a nine-column one does.
+    for column in columns:
+        if any(len(str(row.get(column) or "")) > LONG_TEXT for row in rows[:20]):
+            return "wide"
+    return "narrow"
+
+
+def compose_rows(tables: list) -> list:
+    """Pack the tables into rows — no half-empty ones, ever (v1.3 §8A.3).
+
+    Walking in definition order and never breaking an aspect group: a wide
+    table takes a row to itself, narrow tables pack up to three, and a narrow
+    table left without a companion is promoted to full width rather than being
+    left sitting beside white space.
+
+    Returns rows, each carrying its own column count so the browser can lay it
+    out with `repeat(N, 1fr)` — mathematically equal widths, not whatever the
+    content happens to want.
+    """
+    rows, pending, group = [], [], None
+
+    def flush() -> None:
+        """Whatever narrow tables are waiting become a row."""
+        if pending:
+            rows.append({"group": group, "cols": len(pending),
+                         "tables": list(pending)})
+            pending.clear()
+
+    for table in tables:
+        # Groups never interleave: a new group starts a new row even if the
+        # last one had room.
+        if table["group"] != group:
+            flush()
+            group = table["group"]
+        if table["layout"] == "wide":
+            flush()
+            rows.append({"group": group, "cols": 1, "tables": [table]})
+            continue
+        pending.append(table)
+        if len(pending) == PACK:
+            flush()
+    flush()
+    return rows
+
+
+async def _report_payload(session_id: str, state, say: str = "",
+                          ask: dict = None) -> JSONResponse:
+    """The dashboard: header, a grid of tables, then the queries underneath.
+
+    Tables are the answer; the queries are the receipt (v3.31). The grid keeps
+    tables that belong together next to each other, and the SQL folds away
+    into one place at the bottom instead of sitting between every table and
+    the next.
+    """
+    # The pager re-fires the SAME verified query at a new offset, addressing it
+    # by its position in the grid. So the plan list is rebuilt HERE, next to the
+    # grid, every time — not only when something was regenerated. Dropping a
+    # table re-fires nothing but does renumber every table after it, and a
+    # stale plan list meant page two of one table arriving under another.
+    laid, queries, plans = [], [], []
+    for metric in state.current_metrics:
+        block = state.blocks.get(metric.label)
+        if not block:
+            continue
+        table = {
+            "label": metric.label,
+            "shows": metric.shows,
+            "group": metric.aspect_group or metric.label,
+            "layout": _layout_for(metric, block),
+            "columns": block.get("columns") or [],
+            "labels": block.get("labels") or [],
+            "rows": block.get("rows") or [],
+            "count": block.get("count", 0),
+            "count_label": block.get("count_label", "records"),
+            "returned": block.get("returned", 0),
+            "offset": block.get("offset", 0),
+            "has_more": block.get("has_more", False),
+            "elapsed_ms": block.get("elapsed_ms", 0),
+            "error": block.get("error", ""),
+            "error_ref": block.get("error_ref", ""),
+        }
+        laid.append(table)
+        plans.append(state.plans[metric.label])
+        queries.append({
+            "label": metric.label,
+            "sql": block.get("sql", ""),
+            "api_payload": block.get("api_payload"),
+            "elapsed_ms": block.get("elapsed_ms", 0),
+            "verified": not block.get("error"),
+        })
+
+    convo = SESSIONS.get(session_id)
+    if convo is not None:
+        convo.plans = plans
+
+    grid = compose_rows(laid)
+    payload = {
+        "session_id": session_id,
+        "action": "report",
+        "report_id": state.source_report_id,
+        "title": state.name,
+        "modifications": list(state.modification_history),
+        "full_title": state.title(),
+        "period_label": periods.short(state.period),
+        "period_full": state.period_full(),
+        "defaults_summary": state.summary_line(),
+        "question": state.question,
+        "grid": grid,
+        "queries": queries,
+        "say": say,
+        "api_endpoint": "POST /api/v2/custom-query",
+    }
+    # Every table empty is a fact, and usually a surprising one — a rep with
+    # no deals at all, a filter that matches nothing. Said once at the top, it
+    # is an answer; left as five silent empty tables it reads like a fault.
+    ran = [t for t in laid if not t["error"]]
+    if ran and not any(t["rows"] for t in ran):
+        payload["empty"] = (
+            "Every one of these tables ran properly and came back with no "
+            "records. Nothing here matches "
+            + (state.summary_line() or "these conditions")
+            + f" for {periods.short(state.period)}.")
+
+    if ask:
+        payload["ask"] = ask
+    if not settings.ready:
+        payload["error"] = ("Queries generated and verified, but the CRM is "
+                            "not configured — add credentials to .env to run "
+                            "them.")
+    return JSONResponse(payload)
 
 
 @app.post("/api/ask")
 async def ask(req: AskRequest) -> JSONResponse:
+    """A typed question — matched to a report first, asked about only if it must.
+
+    The five cards on this person's screen already answer most of what gets
+    typed into the box under them. Sending every question down the B-C-A ladder
+    meant four questions to reach a report that was already on the page. So the
+    question is matched against those cards; only one that matches nothing
+    falls through to the ladder, which is unchanged.
+
+    Superseded here: the `_is_broad()` word-list that used to decide whether a
+    question was a topic. The router judges the question against the actual
+    reports, which is the thing the word list was standing in for.
+    """
     question = req.question.strip()
     if not question:
         return _error("Type a question first.", 400)
 
-    if _is_broad(question) and req.role:
-        activity.record("question", question, session="", broad=True)
-        return await propose_views(ViewsRequest(
-            ask=question, role=req.role, department=req.department,
-            person=req.person))
+    role = roles.role_key(req.role)
+    department = roles.department_key(req.department)
+    person = req.person.strip()
+    known = CARDS.get(_profile_key(role, department, person)) or []
 
+    if req.role and known:
+        decision = await routerlib.route(question, known, _index, _llm,
+                                         roles.BUSINESS_CONTEXT)
+        activity.record("question", question, session="",
+                        routed=decision.get("action"),
+                        to=decision.get("card_id") or None)
+
+        if decision["action"] == "report":
+            return await open_card(CardRequest(
+                card_id=decision["card_id"], role=role, department=department,
+                person=decision.get("person") or person,
+                period=decision.get("period", ""),
+                filters=decision.get("filters") or []))
+
+        if decision["action"] == "choose":
+            return JSONResponse({
+                "action": "cards", "cards": decision["cards"],
+                "ask": question, "role": role, "person": person,
+                "department": department,
+                "role_label": roles.ROLES[role]["label"],
+                "say": "Two of these fit what you asked. Which did you mean?"})
+
+        if decision["action"] == "period":
+            return JSONResponse({
+                "action": "period", "card_id": decision["card_id"],
+                "question": "Which period would you like this for?",
+                "options": decision["options"], "ask": question,
+                "role": role, "department": department, "person": person})
+
+    # Nothing on the screen answers this. The ladder is still the right tool
+    # for a question the reports were never written for.
     session_id = req.session_id or uuid.uuid4().hex
     convo = Conversation(question=question)
     convo.add("user", question)
+    convo.role = role
+    convo.person = person
     SESSIONS[session_id] = convo
 
-    activity.record("question", question, session=session_id)
+    activity.record("question", question, session=session_id, routed="custom")
     return await _advance(session_id, convo)
 
 
@@ -427,6 +696,15 @@ async def reply(req: ReplyRequest) -> JSONResponse:
     activity.record("answer", answer,
                     session=req.session_id,
                     to=(convo.asked[-1] if convo.asked else ""))
+
+    # A report mid-build asked something it genuinely could not decide. The
+    # answer belongs to that report, so it goes back where it came from —
+    # otherwise the dashboard would be replaced by the plain linear answer the
+    # chat box produces.
+    state = REPORTS.get(req.session_id)
+    if state:
+        return await _build_report(req.session_id, state)
+
     return await _advance(req.session_id, convo)
 
 

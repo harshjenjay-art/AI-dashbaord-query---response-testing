@@ -89,6 +89,10 @@ Hard schema rules:
 - The API auto-filters the base table's `deleted_at IS NULL` and auto-joins the
   base `_cstm` table, so you may omit both. Pivot tables still need
   `AND <pivot>.deleted_at IS NULL` written in explicitly.
+- NEVER write a JOIN to the base table's own `_cstm`. It is already joined, and
+  writing it again is an error the database refuses outright ("Not unique
+  table/alias"). Select `<base>_cstm.<field>` directly with no join at all —
+  `contracts_cstm.no_of_user_c` works as it stands.
 - Timestamps are UTC.
 
 # How queries are executed — this is NOT ordinary SQL
@@ -302,6 +306,74 @@ Choose `summarize` when you have enough to proceed. Do not ask a question you
 could answer from the schema."""
 
 
+def _drop_cstm_join(join: str, table: str) -> str:
+    """Remove a join to the base table's own `_cstm`, keeping any others.
+
+    Only the base table's companion is auto-joined. A join to some OTHER
+    module's `_cstm` is a real join and is left exactly as it is.
+    """
+    if not join or not table:
+        return join
+    companion = f"{table.lower()}_cstm"
+    # Each clause runs from one JOIN keyword to the next. Found by scanning for
+    # the whole opener — "LEFT JOIN" is one boundary, not two, and splitting on
+    # a lookahead matched it twice and left the LEFT behind on its own.
+    opens = list(re.finditer(
+        r"\b(?:(?:LEFT|RIGHT|FULL|INNER|OUTER|CROSS)\s+)*JOIN\s+([\w.]+)",
+        join, re.I))
+    if not opens:
+        return join
+
+    kept, dropped = [], False
+    for i, m in enumerate(opens):
+        end = opens[i + 1].start() if i + 1 < len(opens) else len(join)
+        clause = join[m.start():end].strip()
+        if m.group(1).lower() == companion:
+            dropped = True
+            continue
+        kept.append(clause)
+    if dropped:
+        log.info("dropped the redundant %s join — the API adds it itself",
+                 companion)
+    return " ".join(kept)
+
+
+def _split_columns(select: str) -> list:
+    """The select list, split on the commas that separate its columns.
+
+    Only the top-level ones. A comma inside `IN (4,5,6)` separates values, and
+    a comma inside `'Jul, Aug'` is just text — neither starts a new column, so
+    both parentheses and quotes are tracked while scanning.
+    """
+    items, depth, quote, start = [], 0, "", 0
+    for i, ch in enumerate(select or ""):
+        if quote:
+            if ch == quote:
+                quote = ""
+            continue
+        if ch in "'\"":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(0, depth - 1)
+        elif ch == "," and depth == 0:
+            items.append(select[start:i])
+            start = i + 1
+    items.append(select[start:])
+    return [x.strip() for x in items if x.strip()]
+
+
+# A plain column or a single function call can be pasted into a GROUP BY as it
+# stands. Anything else — a CASE, an arithmetic expression — needs brackets so
+# that what follows it in the GROUP BY is not absorbed into it.
+_ATOMIC = re.compile(r"^[\w.]+$|^[\w.]+\s*\([^()]*\)$")
+
+
+def _atomic(expr: str) -> bool:
+    return bool(_ATOMIC.match(expr.strip()))
+
+
 @dataclass
 class QueryPlan:
     """The parts of a query, plus how they map onto the API's parameters.
@@ -325,6 +397,16 @@ class QueryPlan:
     # each render it properly instead of parsing it back out.
     join: str = ""
 
+    def __post_init__(self) -> None:
+        # The endpoint joins the base table's `_cstm` companion for us, always.
+        # A plan that joins it as well ends up with two aliases of the same
+        # name and MySQL refuses the query outright:
+        #   1066 Not unique table/alias: 'contracts_cstm'
+        # Custom fields are reachable without any join, so the honest fix is to
+        # drop ours rather than rename it — there is nothing here the API has
+        # not already done.
+        self.join = _drop_cstm_join(self.join, self.table)
+
     def select_param(self) -> str:
         """The `select` value to send: columns, plus FROM/JOIN when joining."""
         if not self.join:
@@ -347,18 +429,39 @@ class QueryPlan:
         drops the select list, so an alias used in GROUP BY is an unknown
         column there — 500, even though the SQL is valid MySQL on its own.
         `sort` is unaffected: that one does resolve aliases.
+
+        The expression is found by splitting the select list on its top-level
+        commas, NOT by pattern-matching what an expression looks like. A
+        `CASE WHEN … END AS quarter` ends in the bare word `END`, and a regex
+        looking for "something, then AS, then a name" happily reads `END` as
+        the something — which turned `GROUP BY quarter` into `GROUP BY END`
+        and had MySQL reject the whole query. Year-on-year comparisons are
+        written as CASE expressions, so that broke every one of them.
         """
         if not group_by:
             return group_by
-        pairs = re.findall(r"([\w.]+\s*\([^()]*\)|[\w.]+)\s+AS\s+(\w+)",
-                           self.select, re.I)
         out = group_by
-        for expr, alias in pairs:
-            if expr.strip().lower() == alias.lower():
+        for expr, alias in self._select_pairs():
+            if expr.lower() == alias.lower():
                 continue
+            # Wrapped, because the expression is being pasted into a longer
+            # GROUP BY and an unparenthesised CASE would swallow what follows.
+            replacement = expr if _atomic(expr) else f"({expr})"
             out = re.sub(rf"(?<![\w.]){re.escape(alias)}(?![\w.])",
-                         expr.strip(), out)
+                         replacement.replace("\\", "\\\\"), out)
         return out
+
+    def _select_pairs(self) -> list:
+        """Every `expression AS alias` in the select list, as (expr, alias)."""
+        pairs = []
+        for item in _split_columns(self.select):
+            m = re.search(r"\s+AS\s+([\w]+)\s*$", item, re.I)
+            if not m:
+                continue
+            expr = item[:m.start()].strip()
+            if expr:
+                pairs.append((expr, m.group(1)))
+        return pairs
 
     def query_param(self) -> str:
         """The `query` value to send: conditions, with GROUP BY smuggled in."""
@@ -716,9 +819,10 @@ class Planner:
             if convo.view:
                 # The person was SHOWN these tables and agreed to them. A
                 # generate turn that quietly produces one wide table instead
-                # breaks the only promise the menu made.
-                import views as viewlib
-                extra = ("\n\n" + viewlib.metric_block(convo.view)
+                # breaks the only promise the card made — so the list of
+                # tables is repeated here, at the turn that writes the SQL,
+                # not left twenty messages back up the conversation.
+                extra = ("\n\n" + str(convo.view.get("block") or "")
                          + "\n\nEvery table above must appear as its own "
                            "query in `queries`, with its label.")
             messages = messages + [{"role": "user", "content":

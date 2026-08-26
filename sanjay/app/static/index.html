@@ -8,9 +8,11 @@
   /* Sanjay — a reporting tool for a sales floor, not a developer console.
      One accent, one neutral ramp, four type sizes. Everything else is spacing. */
   :root{
-    --bg:#fbfbfa; --surface:#fff; --sunk:#f5f5f3;
+    --bg:#fbfbfa; --surface:#fff; --sunk:#f5f5f3; --sunk-soft:#fafaf9;
     --ink:#191c1b; --body:#4a524e; --dim:#8a918c;
-    --line:#e6e6e2; --line-soft:#f0f0ed;
+    --line:#e6e6e2; --line-soft:#f0f0ed; --line-hi:#cfcfc8;
+    /* the one dark neutral a chosen thing is painted with */
+    --pick:#2a2f2d; --pick-hi:#191c1b; --pick-sub:#b8bdb9;
     --brand:#1f5e4f; --brand-hi:#17493d; --brand-tint:#eef4f1; --brand-line:#c3dbd2;
     --warn:#8a6410; --warn-tint:#fdf6e6;
     --bad:#a03428; --bad-tint:#fdeeeb;
@@ -53,7 +55,8 @@
 
   .stream{flex:1 1 auto;overflow-y:auto;padding:32px 24px 12px;
        scroll-behavior:smooth}
-  .wrap{max-width:760px;margin:0 auto}
+  .wrap{max-width:760px;margin:0 auto;transition:max-width .2s}
+  .wrap.wide{max-width:1180px}
 
   /* ── conversation ────────────────────────────────────────────────────── */
   /* Assistant turns are plain blocks. Only what the USER said gets a shape,
@@ -85,18 +88,25 @@
        background:var(--surface);color:var(--ink);cursor:pointer;
        font:400 13.5px/1.35 inherit;text-align:left;
        transition:background .12s,border-color .12s,color .12s}
-  .opt:hover{background:var(--brand-tint);border-color:var(--brand-line);
-       color:var(--brand)}
-  .opt.on{background:var(--brand);border-color:var(--brand);color:#fff;
+  /* Hover is NEUTRAL; only a chosen option is green.
+     Both used to be green, which read as half-selected and, worse, put the
+     pill's secondary text on a tint it could not survive — the backend value
+     and the record count measured 2.90:1 there and simply disappeared into the
+     background. Hover now says "you are on this" with a grey ground and a
+     brand-coloured edge, and leaves the text exactly as legible as it was. */
+  .opt:hover{background:var(--sunk);border-color:var(--line-hi)}
+  .opt.on{background:var(--pick);border-color:var(--pick);color:#fff;
        font-weight:500}
-  .opt.on:hover{background:var(--brand-hi);color:#fff}
+  .opt.on:hover{background:var(--pick-hi);border-color:var(--pick-hi);
+       color:#fff}
   .opt:disabled{opacity:.35;cursor:not-allowed}
   /* Three things at three weights: the label the user knows, the value the
-     query needs, and how many records sit behind it. */
-  .opt .bk{color:var(--dim);font-size:11.5px}
-  .opt .n{color:var(--dim);font-size:11.5px;margin-left:6px;
+     query needs, and how many records sit behind it. Toned to clear 4.5:1 on
+     white and on the hover grey both — the old --dim cleared neither. */
+  .opt .bk{color:#6b726d;font-size:11.5px}
+  .opt .n{color:#6b726d;font-size:11.5px;margin-left:6px;
        font-variant-numeric:tabular-nums}
-  .opt.on .bk,.opt.on .n{color:#a9cabd}
+  .opt.on .bk,.opt.on .n{color:var(--pick-sub)}
   .settled{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;
        font-size:12px;color:var(--dim);align-items:baseline}
   .settled .s{background:var(--brand-tint);color:var(--brand);padding:2px 10px;
@@ -107,7 +117,7 @@
        border-radius:var(--r);background:var(--surface);font:15px inherit;
        color:var(--ink);transition:border-color .12s,box-shadow .12s}
   input[type=text]::placeholder{color:var(--dim)}
-  input[type=text]:focus{outline:none;border-color:var(--brand-line);
+  input[type=text]:focus{outline:none;border-color:var(--line-hi);
        box-shadow:0 0 0 3px rgba(31,94,79,.08)}
   button{padding:10px 18px;border:0;border-radius:var(--r);background:var(--brand);
        color:#fff;font:500 14px/1.4 inherit;cursor:pointer;
@@ -117,7 +127,7 @@
   button:disabled{opacity:.35;cursor:not-allowed}
   button.ghost{background:var(--surface);color:var(--brand);
        border:1px solid var(--line);font-weight:400}
-  button.ghost:hover{background:var(--brand-tint);border-color:var(--brand-line)}
+  button.ghost:hover{background:var(--sunk);border-color:var(--line-hi)}
   button.link{background:none;border:0;color:var(--brand);padding:0;
        font-size:13px;font-weight:500}
   button.link:hover{background:none;text-decoration:underline}
@@ -132,7 +142,7 @@
        border:1px solid var(--line);border-radius:var(--r-lg);
        padding:7px 7px 7px 5px;display:flex;gap:8px;align-items:center;
        box-shadow:var(--shadow);transition:border-color .12s,box-shadow .12s}
-  .composer .box:focus-within{border-color:var(--brand-line);
+  .composer .box:focus-within{border-color:var(--line-hi);
        box-shadow:0 0 0 3px rgba(31,94,79,.07)}
   .composer input[type=text]{border:0;background:none;box-shadow:none;
        padding:10px 13px}
@@ -164,23 +174,59 @@
        gap:16px;margin-bottom:11px}
   .count{font-size:13.5px;color:var(--brand);font-weight:600;
        font-variant-numeric:tabular-nums;letter-spacing:-.01em}
-  .tablewrap{overflow-x:auto;border:1px solid var(--line);
+  .tablewrap{overflow:auto;border:1px solid var(--line);
        border-radius:var(--r);background:var(--surface);box-shadow:var(--shadow)}
-  table{border-collapse:collapse;width:100%;font-size:13.5px}
-  th{background:var(--sunk);color:var(--body);text-align:left;padding:9px 14px;
-       font-weight:600;white-space:nowrap;font-size:11px;letter-spacing:.05em;
-       text-transform:uppercase;border-bottom:1px solid var(--line);
-       position:sticky;top:0}
-  td{padding:10px 14px;border-top:1px solid var(--line-soft);white-space:nowrap;
-       vertical-align:top}
-  /* Numbers read DOWN a column, so they are right-aligned and tabular —
-     otherwise ₹2.47 crore and ₹57.34 lakh do not line up and cannot be
-     compared. Words stay left-aligned. */
-  th.num,td.num{text-align:right;font-family:var(--mono);font-size:12.5px;
-       font-variant-numeric:tabular-nums;letter-spacing:-.02em}
-  td.blank{color:var(--dim)}
+  /* `auto`, not `fixed`: the numeric columns are told to shrink to their
+     content below, which leaves every remaining pixel to the column carrying
+     the names — the one that actually needs the room. */
+  table{border-collapse:separate;border-spacing:0;width:100%;font-size:13.5px;
+       table-layout:auto}
+  /* The rule under the header is a box-shadow, not a border: with
+     `border-collapse:separate` a sticky cell's own border scrolls away with
+     the rows and the header is left floating with nothing under it. */
+  th{background:var(--sunk);color:var(--dim);text-align:left;padding:10px 14px;
+       font-weight:600;white-space:nowrap;font-size:10.5px;letter-spacing:.06em;
+       text-transform:uppercase;box-shadow:inset 0 -1px 0 var(--line);
+       position:sticky;top:0;z-index:2}
+  td{padding:9px 14px;border-top:1px solid var(--line-soft);
+       vertical-align:middle;color:var(--body)}
+
+  /* A number column is as wide as its widest number and no wider. `width:1%`
+     with nowrap is the standard way to say shrink-to-fit in a table that is
+     otherwise 100% wide. */
+  th.num,td.num{text-align:right;white-space:nowrap;width:1%;
+       font-variant-numeric:tabular-nums;letter-spacing:-.01em;
+       color:var(--ink)}
+
+  /* The column that says what the row IS. Given the slack, and the weight, so
+     the eye can run down it without reading the numbers first. */
+  th.key,td.key{width:auto;min-width:9rem;color:var(--ink);font-weight:500}
+  td.key{white-space:normal;overflow-wrap:anywhere;line-height:1.45}
+
+  /* Money, in three parts, so the digits line up whatever the unit is:
+     a fixed slot for ₹, the figure itself, then the unit in a slot of its
+     own. Without this "₹2.47 crore" and "₹57.34 lakh" sit at different
+     offsets and cannot be compared down the column. */
+  td.money{font-variant-numeric:tabular-nums}
+  /* #6b726d, not --dim: these clear 4.5:1 on white, on the zebra band and on
+     the hover grey. --dim managed none of the three. */
+  td.money .cur{color:#6b726d;margin-right:2px}
+  td.money .fig{font-weight:500}
+  td.money .unit{display:inline-block;width:3.1rem;text-align:left;
+       padding-left:5px;color:#6b726d;font-size:11.5px;
+       text-transform:none;letter-spacing:0}
+  td .dash{color:var(--dim)}
+
+  /* Banding, kept very faint — enough to hold the eye on a line across a wide
+     table, not enough to become a pattern. */
+  tbody tr:nth-child(even) td{background:var(--sunk-soft)}
   tbody tr{transition:background .1s}
-  tbody tr:hover td{background:var(--brand-tint)}
+  /* Neutral, like every other hover here. A green tint under a whole row put
+     the quiet parts of it — the "lakh" on an amount, the — standing in for a
+     blank — onto a ground they could not be read against (2.90:1). Grey marks
+     the row just as well and leaves every cell as legible as it was. */
+  tbody tr:hover td{background:var(--sunk)}
+  tbody tr:last-child td{border-bottom:0}
   /* Rows stay visible while the next page is fetched — blanking the table
      makes a 2s wait read as a broken page. */
   .rows.loading{opacity:.4;transition:opacity .12s;pointer-events:none}
@@ -195,7 +241,7 @@
   .proof summary::before{content:"›";transition:transform .15s;
        display:inline-block;font-size:14px;line-height:1}
   .proof[open] summary::before{transform:rotate(90deg)}
-  .proof summary:hover{color:var(--brand);border-color:var(--brand-line)}
+  .proof summary:hover{color:var(--ink);border-color:var(--line-hi)}
   .qblk{margin-top:20px}
   pre{font-family:var(--mono);font-size:12px;line-height:1.7;
        background:#16211d;color:#dce6e1;padding:16px 18px;
@@ -204,9 +250,9 @@
   .tabs{display:flex;gap:6px;align-items:center}
   .tab{padding:5px 11px;border:1px solid var(--line);border-radius:7px;
        background:var(--surface);color:var(--dim);font-size:12px;font-weight:400}
-  .tab:hover{background:var(--brand-tint);color:var(--brand)}
-  .tab.on{background:var(--brand-tint);color:var(--brand);
-       border-color:var(--brand-line);font-weight:600}
+  .tab:hover{background:var(--sunk);color:var(--ink)}
+  .tab.on{background:var(--sunk);color:var(--ink);
+       border-color:var(--line-hi);font-weight:600}
   code{font-family:var(--mono);font-size:11.5px;background:var(--brand-tint);
        color:var(--brand);padding:1px 5px;border-radius:4px}
 
@@ -247,7 +293,7 @@
        background:var(--surface);color:var(--ink);cursor:pointer;font-weight:400;
        box-shadow:var(--shadow);
        transition:border-color .14s,box-shadow .14s,transform .14s}
-  .rep:hover{border-color:var(--brand-line);box-shadow:var(--shadow-lg);
+  .rep:hover{border-color:var(--line-hi);box-shadow:var(--shadow-lg);
        transform:translateY(-1px)}
   .rep .nm{font:600 14.5px/1.4 "Inter",sans-serif;display:block;
        letter-spacing:-.015em}
@@ -255,11 +301,18 @@
        margin-top:5px;white-space:normal}
   .rep .tbls{display:flex;flex-wrap:wrap;gap:5px;margin-top:11px}
   .rep .tbls .t{font-size:11px;color:var(--body);background:var(--sunk);
-       border:1px solid var(--line-soft);border-radius:999px;padding:3px 10px}
-  .rep:hover .tbls .t{background:var(--brand-tint);border-color:var(--brand-line);
-       color:var(--brand)}
-  .rep .meta{display:block;margin-top:11px;font-size:11px;color:var(--dim)}
-  .rep .meta b{font-weight:600;color:var(--brand)}
+       border:1px solid var(--line-soft);border-radius:999px;padding:3px 10px;
+       transition:border-color .14s}
+  /* The chips deliberately do NOT turn green on hover. Flipping six or seven
+     of them to a tint at once washed the whole card green and left the text
+     sitting in it rather than on the page — the card's own border and lift
+     already say it is hovered, and saying it twice made it harder to read. */
+  .rep:hover .tbls .t{border-color:var(--line)}
+  /* --body, not --dim: this line sits over a tint on a found card, where dim
+     measured 2.90:1 against it. */
+  .rep .meta{display:block;margin-top:11px;font-size:11px;color:var(--body)}
+  .rep .meta b{font-weight:600;color:var(--ink)}
+  .rep .meta .sep{color:var(--line);margin:0 5px}
   .p0 b{color:var(--brand)}
   .p1 b{color:var(--warn)}
 
@@ -274,6 +327,107 @@
   input.extra{width:100%;padding:10px 14px;border:1px solid var(--line);
        border-radius:var(--r);background:var(--surface);font:14px inherit;
        color:var(--ink)}
+
+  .rep .pick{display:block;font-size:10.5px;font-weight:600;color:var(--dim);
+       letter-spacing:.06em;text-transform:uppercase;margin-top:12px}
+  .rep .tbls{margin-top:6px}
+
+  /* ── the report screen ───────────────────────────────────────────────── */
+  /* Tables are the answer; the queries are the receipt. So the tables get the
+     grid at the top, and every query folds into one place at the bottom. */
+  .rhead{position:relative;padding:0 130px 14px 0;
+       border-bottom:1px solid var(--line-soft);margin-bottom:20px}
+  .rhead .back{position:absolute;top:0;right:0;padding:7px 14px;
+       font-size:12.5px;border-radius:999px}
+  .rhead h2{font:600 21px/1.3 "Inter",sans-serif;letter-spacing:-.02em;
+       margin:0}
+  .rhead h2 .mods{font-weight:400;color:var(--brand)}
+  .rhead h2 .per{font-weight:400;color:var(--dim)}
+  .rhead .sub{margin-top:7px;font-size:12.5px;color:var(--body)}
+  .rhead .sub .sep{color:var(--line);margin:0 5px}
+  .rhead .sub button{margin-left:10px}
+  .done{font-size:13px;color:var(--brand);background:var(--brand-tint);
+       border:1px solid var(--brand-line);border-radius:var(--r);
+       padding:9px 14px}
+
+  .dash{display:flex;flex-direction:column;gap:18px}
+  /* Every row is fully occupied and its columns are exactly equal — the count
+     comes from the server, which knows each table's shape. `auto-fit` was
+     doing neither: it let a lone narrow table sit in half a row with white
+     space beside it, and sized columns off content so two "equal" cards were
+     not the same width. */
+  .row{display:grid;gap:18px}
+  .row.cols-1{grid-template-columns:1fr}
+  .row.cols-2{grid-template-columns:1fr 1fr}
+  .row.cols-3{grid-template-columns:1fr 1fr 1fr}
+  /* Cards in a row share a height — grid's default stretch, kept deliberately.
+     The slack inside a short card is absorbed by its own table below, so the
+     row's edges line up without leaving a band of empty white anywhere. */
+  .tcard{display:flex;flex-direction:column;
+       border:1px solid var(--line);border-radius:var(--r-lg);
+       background:var(--surface);padding:15px 17px 14px;
+       box-shadow:var(--shadow);min-width:0;max-height:470px}
+  .tcard.wide{grid-column:1 / -1}
+  .tcard h3{font:600 14px/1.4 "Inter",sans-serif;margin:0;
+       letter-spacing:-.01em;color:var(--ink)}
+  .tcard .sub{font-size:12px;color:var(--dim);margin-top:3px;line-height:1.45}
+  /* Tall tables scroll inside their own card rather than making the whole
+     dashboard tall — the sticky header keeps the column names in view. The
+     card's height is the row's; the table is what flexes to fill it, which is
+     how a two-row table beside a fifteen-row one ends up looking intentional
+     instead of half-empty. */
+  .tcard .tbody{display:flex;flex-direction:column;min-height:0;flex:1}
+  .tcard .rows{flex:1;min-height:0;display:flex}
+  .tcard .tablewrap{flex:1;min-height:0}
+  /* The rows share out whatever height the card has spare. A short table's
+     rows breathe; they do not leave a band of white beneath the last one. */
+  .tcard .tablewrap table{height:100%}
+  .tcard .tablewrap tbody tr{height:auto}
+  .tcard .foot{display:flex;justify-content:space-between;align-items:baseline;
+       gap:12px;margin-top:9px;font-size:11.5px;color:var(--dim)}
+  .tcard .foot b{font-weight:600;color:var(--body);
+       font-variant-numeric:tabular-nums}
+  .tcard .empty{padding:20px 2px;color:var(--dim);font-size:13px}
+  .pager{display:inline-flex;align-items:center;gap:4px}
+  .pager .muted{margin-right:4px}
+  /* Two small arrows rather than two word-buttons: inside a half-width card
+     "Previous page" and "Next page" took most of the footer's width. */
+  button.pg{padding:0;width:24px;height:24px;line-height:1;font-size:15px;
+       border-radius:6px;background:var(--surface);color:var(--body);
+       border:1px solid var(--line)}
+  button.pg:hover:not(:disabled){background:var(--sunk);
+       border-color:var(--line-hi);color:var(--ink)}
+  button.pg:disabled{opacity:.35;cursor:default;background:var(--surface)}
+  /* The heading and its one-line description stay put; the table below them
+     is what grows, so two cards side by side line up on their headings. */
+  .tcard .tbody{margin-top:11px}
+  /* Three across needs the room; below that they drop to two, then to one.
+     On a phone every table is full width and takes its natural height —
+     a fixed card height there would scroll inside a scroll. */
+  @media (max-width:1200px){
+    .row.cols-3{grid-template-columns:1fr 1fr}
+  }
+  @media (max-width:768px){
+    .row,.row.cols-2,.row.cols-3{grid-template-columns:1fr}
+    .tcard{grid-column:auto;max-height:none}
+    .tcard .tablewrap table{height:auto}
+  }
+
+  .reply{margin-top:22px}
+  .reply .done,.reply .err{margin:0 0 10px}
+  .reply>:last-child{margin-bottom:0}
+  .askrow{margin-top:0;padding:14px 16px;border:1px solid var(--warn-tint);
+       background:var(--warn-tint);border-radius:var(--r-lg)}
+  .askrow .qn{margin:0 0 10px}
+  .modbox{display:flex;gap:8px;align-items:center;margin-top:12px;
+       padding:8px 8px 8px 14px;border:1px solid var(--line);
+       border-radius:999px;background:var(--surface);box-shadow:var(--shadow)}
+  .modbox:focus-within{border-color:var(--line-hi);
+       box-shadow:0 0 0 3px var(--sunk)}
+  .modbox input{flex:1;border:0;background:none;font:14px inherit;
+       color:var(--ink);padding:6px 0}
+  .modbox input:focus{outline:none}
+  .modbox button{border-radius:999px}
 </style>
 </head>
 <body>
@@ -314,10 +468,20 @@ let busy = false;
 // one more anonymous box.
 let step = 0;
 let settled = [];
-// The menu the person is choosing from, and the ask it was built for — the
-// server looks a chosen reading up under both.
-let viewSet = [];
+// The five cards on this person's screen, kept so "Suggested reports" can put
+// them back without another round trip.
+let cardSet = [];
 let lastAsk = '';
+// The report currently on screen. A modification repaints THIS element rather
+// than appending another one — the person is talking to one report, and the
+// page should behave that way (v3.30).
+let reportPaint = null;
+let reportSession = '';
+// Whether this render is the answer to something typed into the report's own
+// box. If it is, the person is at the BOTTOM of a long dashboard — so the
+// reply belongs next to that box, and the page must go there rather than
+// leaving them to scroll up looking for it.
+let fromModify = false;
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g,
   c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -417,43 +581,73 @@ function render(res) {
     return say(`<div class="err">${esc(res.error)}</div>${logHint(res)}`);
   }
 
-  // "Sales report" is three different reports. Rather than guess which was
-  // meant, the tool offers the readings it could be and lets the person pick.
-  // Each option shows the TABLES it will produce, so the choice is made on
-  // what comes back rather than on a title.
-  if (res.action === 'views') {
+  // Five cards: three that are this role's job, and two the tool found by
+  // looking at the live data this morning. Each is a finished report — the
+  // click builds it, with nothing asked in between.
+  if (res.action === 'cards') {
+    cardSet = res.cards || cardSet;
     lastAsk = res.ask || lastAsk;
-    viewSet = res.views || [];
+    $('#foot').hidden = false;
+    document.querySelector('.wrap').classList.remove('wide');
     const who = (listedFor || profile).role;
-    const head = res.ask
-      ? `<p class="qn">Which of these did you mean?</p>
-         <div class="why">You asked for “${esc(res.ask)}”. These are the closest
-           reports I can build for you — pick one and change anything you like
-           before it runs.</div>`
+    const head = res.say
+      ? `<p class="qn">${esc(res.say)}</p>`
       : `<p class="qn">Here is what a ${esc(labelOf(ROLE_CHOICES, who).toLowerCase())} should be looking at.</p>
-         <div class="why">Four reports that cover the job between them. Pick one
-           and I will show you exactly what goes into it — or type your own
-           question below at any time.</div>`;
+         <div class="why">Five questions this role actually asks — click any
+           one and I will build it straight away, then you can change whatever
+           you like.</div>`;
     const el = say(`${head}
-      <div class="reps">${viewSet.map((v, i) => `
-        <button class="rep" data-view="${i}">
-          <span class="nm">${esc(v.name)}</span>
-          <span class="ds">${esc(v.answers)}</span>
-          <span class="tbls">${v.metrics.map(m =>
-            `<span class="t">${esc(m.name)}</span>`).join('')}</span>
-          <span class="meta"><b>${v.metrics.length} tables</b></span>
+      <div class="reps">${(res.cards || []).map((c, i) => `
+        <button class="rep" data-card="${i}">
+          <span class="nm">${esc(c.name)}</span>
+          <span class="ds">${esc(c.question)}</span>
+          <span class="pick">You will see</span>
+          <span class="tbls">${c.metrics.map(m =>
+            `<span class="t">${esc(m.label)}</span>`).join('')}</span>
+          ${c.period ? `<span class="meta">${esc(c.period)}</span>` : ''}
         </button>`).join('')}</div>`);
-    el.querySelectorAll('[data-view]').forEach(b =>
-      b.onclick = () => drawViewParams(viewSet[b.dataset.view]));
+    el.querySelectorAll('[data-card]').forEach(b =>
+      b.onclick = () => openCard((res.cards || [])[b.dataset.card]));
     return el;
   }
 
+  // The one clarifier the router is allowed to ask, and only ever this one.
+  if (res.action === 'period') {
+    const el = say(`<p class="qn">${esc(res.question)}</p>
+      <div class="why">Everything else I will take as read and show you at the
+        top of the report.</div>
+      <div class="opts">${(res.options || []).map(o =>
+        `<button class="opt" data-p="${esc(o)}">${optionHtml(o)}</button>`).join('')}</div>`);
+    el.querySelectorAll('[data-p]').forEach(b => b.onclick = async () => {
+      said(b.dataset.p);
+      setBusy(true, 'Building the report…');
+      try { render(await post('/api/card', {card_id: res.card_id,
+        period: b.dataset.p, ...(listedFor || profile)})); }
+      finally { setBusy(false); }
+    });
+    return el;
+  }
+
+  // A modification that turned out to be a different report altogether.
+  if (res.action === 'route') {
+    reportSession = '';
+    return askText(res.question);
+  }
+
+  if (res.action === 'report') return drawReport(res);
+
   if (res.action === 'clarify') {
+    // A report mid-build asked something it could not decide — a name the CRM
+    // holds several of, nearly always. Say which report is waiting, so the
+    // question does not read as having come out of nowhere.
     step += 1;
+    const forReport = res.report
+      ? `<div class="why">Building <b>${esc(res.report)}</b> — one thing I
+           cannot decide for you.</div>` : '';
     const many = false;   // the ladder asks one thing at a time, always
     const opts = (res.options || []).map(o =>
       `<button class="opt" data-a="${esc(o)}">${optionHtml(o)}</button>`).join('');
-    const el = say(`${settledHtml()}
+    const el = say(`${settledHtml()}${forReport}
       <p class="qn">${esc(res.question)}</p>
       ${res.why ? `<div class="why">${esc(res.why)}</div>` : ''}
       ${opts ? `<div class="pick">${many ? 'Pick as many as you need' : 'Choose one'}</div>` : ''}
@@ -620,15 +814,16 @@ function render(res) {
 // re-fired with a new offset, so paging can never quietly answer a different
 // question. `has_more` is set by the server from "did this page come back
 // full", because the API gives no trustworthy total for a grouped query.
+// The pager rides INSIDE the footer line rather than on a line of its own —
+// "rows 1–15" under "showing 15 of 47 records" said the same thing twice, in
+// two different ways, and cost a whole row of the card to do it.
 function pager(i, b) {
   if (!b.rows || (!b.offset && !b.has_more)) return '';   // one short page: no pager
-  const from = (b.offset || 0) + 1, to = (b.offset || 0) + b.returned;
-  return `<div class="sqlhead pager" data-pg="${i}" style="margin-top:10px">
-    <span class="muted">rows ${from.toLocaleString()}–${to.toLocaleString()}</span>
-    <span class="tabs">
-      <button class="ghost prev" ${b.offset ? '' : 'disabled'}>Previous page</button>
-      <button class="ghost next" ${b.has_more ? '' : 'disabled'}>Next page</button>
-    </span></div>`;
+  return `<span class="pager" data-pg="${i}">
+    <span class="muted"></span>
+    <button class="pg prev" ${b.offset ? '' : 'disabled'} title="Previous page">‹</button>
+    <button class="pg next" ${b.has_more ? '' : 'disabled'} title="Next page">›</button>
+  </span>`;
 }
 
 // Pages already fetched, keyed block+offset. A page is the same query at the
@@ -642,10 +837,17 @@ function wirePager(el, blocks, sessionId, resultId) {
     const swap = (nb) => {
       blocks[i] = Object.assign(blocks[i], nb);
       const host = el.querySelector(`.rows[data-rows="${i}"]`);
-      if (host) host.innerHTML = nb.rows.length
-        ? table(nb.columns, nb.rows, nb.labels)
-        : '<div class="muted">There are no more records.</div>';
-      bar.outerHTML = pager(i, blocks[i]);
+      if (host) {
+        host.innerHTML = nb.rows.length
+          ? table(nb.columns, nb.rows, nb.labels)
+          : '<div class="muted">There are no more records.</div>';
+        host.scrollTop = 0;          // a new page starts at ITS first row
+      }
+      // The whole footer, not just the buttons: the row range beside them
+      // ("16–30 of 47") has moved too, and rewriting only the pager left the
+      // count describing the page before.
+      const foot = bar.closest('.foot');
+      if (foot) foot.outerHTML = tableFoot(blocks[i], i);
       wirePager(el, blocks, sessionId, resultId);        // the bar was replaced
     };
 
@@ -671,7 +873,12 @@ function wirePager(el, blocks, sessionId, resultId) {
 
       const done = (msg) => {
         if (host) host.classList.remove('loading');
-        bar.querySelectorAll('button').forEach(x => x.disabled = false);
+        // Restored from the block, not blanket-enabled: on the first page
+        // there is no previous page, and re-enabling that arrow after a failed
+        // fetch offered a click that could only fail again.
+        const back = bar.querySelector('.prev'), on = bar.querySelector('.next');
+        if (back) back.disabled = !blocks[i].offset;
+        if (on) on.disabled = !blocks[i].has_more;
         if (note) note.innerHTML = msg || wasNote;
       };
 
@@ -715,18 +922,66 @@ function numericColumns(cols, rows) {
   return out;
 }
 
+// Indian money arrives pre-formatted — "₹64.55 lakh", "₹76,000". Right-aligning
+// the whole string does not line the digits up, because "lakh" and "crore" are
+// different lengths and push the numbers out of column. So the value is split:
+// the unit is set apart and given a fixed slot, which lets the digits above and
+// below each other actually align and be compared at a glance.
+const MONEY = /^(-?₹\s*)([\d,]+(?:\.\d+)?)(\s*(?:lakh|crore))?$/;
+
+// A four-figure count reads as a year until it is grouped. Amounts already
+// arrive grouped from the server; plain counts do not, so 1351 was printing as
+// "1351" beside "₹18.96 lakh". Grouped Indian-style, to match everything else.
+// Guarded two ways: only whole numbers of four digits or more are touched, and
+// never a column whose name says it holds a year — 2026 must stay 2026.
+const YEARISH = /year|yr\b/i;
+
+function grouped(v, col) {
+  const n = Number(v);
+  if (!Number.isInteger(n) || Math.abs(n) < 1000 || YEARISH.test(col || ''))
+    return null;
+  return n.toLocaleString('en-IN');
+}
+
+function cell(v, slot, col) {
+  if (v === null || v === '' || v === '—') return '<span class="dash">—</span>';
+  const m = MONEY.exec(String(v));
+  if (!m) return esc(grouped(v, col) ?? v);
+  return `<span class="cur">${esc(m[1].trim())}</span>`
+       + `<span class="fig">${esc(m[2])}</span>`
+       // The slot is only reserved on columns that actually mix units. A
+       // column of plain rupee figures should not carry an empty gap.
+       + (slot ? `<span class="unit">${m[3] ? esc(m[3].trim()) : ''}</span>` : '');
+}
+
 function table(cols, rows, labels) {
   const nums = numericColumns(cols, rows);
-  const head = cols.map(c =>
-    `<th class="${nums.has(c) ? 'num' : ''}" title="${esc(c)}"
-      >${esc((labels && labels[c]) || c)}</th>`).join('');
+  const money = new Set(cols.filter(c =>
+    rows.some(r => MONEY.test(String(r[c])))));
+  // Columns where a unit actually appears — those are the ones whose digits
+  // would otherwise sit at different offsets row to row.
+  const units = new Set(cols.filter(c => rows.some(r => {
+    const m = MONEY.exec(String(r[c]));
+    return m && m[3];
+  })));
+  // The first non-numeric column is what the row IS — the rep, the product,
+  // the stage. It carries the row, so it is the one the eye should land on.
+  const key = cols.find(c => !nums.has(c));
+
+  const head = cols.map(c => {
+    const cls = [nums.has(c) ? 'num' : '', c === key ? 'key' : ''].filter(Boolean).join(' ');
+    return `<th class="${cls}" title="${esc(c)}">${esc((labels && labels[c]) || c)}</th>`;
+  }).join('');
+
   const body = rows.map(r =>
     `<tr>${cols.map(c => {
       const v = r[c];
-      const cls = [nums.has(c) ? 'num' : '', (v === '—' || v === null || v === '') ? 'blank' : '']
-        .filter(Boolean).join(' ');
-      return `<td class="${cls}">${esc(v === null || v === '' ? '—' : v)}</td>`;
+      const cls = [nums.has(c) ? 'num' : '', money.has(c) ? 'money' : '',
+                   c === key ? 'key' : ''].filter(Boolean).join(' ');
+      return `<td class="${cls}"${nums.has(c) ? '' : ` title="${esc(v ?? '')}"`}>${
+        cell(v, units.has(c), c)}</td>`;
     }).join('')}</tr>`).join('');
+
   return `<div class="tablewrap"><table><thead><tr>${head}</tr></thead>
           <tbody>${body}</tbody></table></div>`;
 }
@@ -736,20 +991,18 @@ function startFresh() {
   sessionId = '';
   step = 0;
   settled = [];
+  // The report element is gone with the thread, so the next one must paint a
+  // new card rather than reach for a node that is no longer in the document.
+  reportPaint = null;
+  reportSession = '';
+  document.querySelector('.wrap').classList.remove('wide');
 }
 
 async function ask() {
   const q = $('#q').value.trim();
   if (!q || busy) return;
-  startFresh();
   $('#q').value = '';
-  said(q);
-  setBusy(true, 'Working on it…');
-  lastAsk = q;
-  try { render(await post('/api/ask',
-    {question: q, ...(listedFor || profile)})); }
-  catch { say('<div class="err">The tool could not be reached. Please check that it is running, and try again.</div>'); }
-  finally { setBusy(false); }
+  await askText(q);
 }
 
 async function reply(answer) {
@@ -872,7 +1125,7 @@ async function loadReports(refresh) {
     return drawGate('The tool could not be reached. Please try again.');
   }
   document.querySelectorAll('.pending').forEach(n => n.remove());
-  if (res.error || !(res.views || []).length) {
+  if (res.error || !(res.cards || []).length) {
     showGate(true);
     return drawGate(res.error || 'No reports could be prepared for this role just now.');
   }
@@ -882,89 +1135,215 @@ async function loadReports(refresh) {
   $('#q').focus();
 }
 
-// The chosen report, with every choice already made. The person changes what
-// they disagree with and builds — there is no second menu underneath this, and
-// no blank field standing between them and the report.
-function drawViewParams(view) {
-  const chosen = {};
-  (view.parameters || []).forEach(p => {
-    chosen[p.key] = Array.isArray(p.default) ? [...p.default] : p.default;
+// ---------------------------------------------------------------------------
+// The report screen — a dashboard, not a stack of query panes
+// ---------------------------------------------------------------------------
+// Tables are the answer; the queries are the receipt. So the tables lay out in
+// a grid at the top, the box for changing anything sits under them, and every
+// query folds away into one place at the bottom (v3.31). Someone who never
+// wants to see SQL never sees it; someone who does always knows where it is.
+
+async function openCard(card) {
+  if (!card || busy) return;
+  startFresh();
+  said(card.name, card.question);
+  setBusy(true, 'Building your report…');
+  try { render(await post('/api/card',
+    {card_id: card.id, ...(listedFor || profile)})); }
+  catch { say('<div class="err">The tool could not be reached. Please try again.</div>'); }
+  finally { setBusy(false); }
+}
+
+// The count belongs UNDER the table, not stacked above it. Above, it pushed
+// the data down and put a number between the heading and the thing the heading
+// names; below, it reads as what it is — a note on what you are looking at.
+function tableFoot(t, i) {
+  // `count` is the total the query matched; `returned` is what is on this page.
+  // Saying "showing 15 of 47" only when those differ keeps a short table quiet.
+  const total = Number(t.count) || 0;
+  const shown = Number(t.returned) || 0;
+  const noun = esc(t.count_label || 'records');
+  const from = (t.offset || 0) + 1, to = (t.offset || 0) + shown;
+  const paged = t.offset || t.has_more;
+  const left = paged
+    ? `<b>${from.toLocaleString()}–${to.toLocaleString()}</b> of
+       <b>${total.toLocaleString()}</b> ${noun}`
+    : `<b>${(total || shown).toLocaleString()}</b> ${noun}`;
+  return `<div class="foot"><span>${left}</span>${pager(i, t)
+    || `<span>${(t.elapsed_ms / 1000).toFixed(1)}s</span>`}</div>`;
+}
+
+function tableCard(t, i) {
+  const body = t.error
+    ? `<span class="tag err">This table could not be built</span>
+       <div class="err">${esc(t.error)}</div>${logHint(t)}`
+    : (t.rows.length
+        ? `<div class="rows" data-rows="${i}">${table(t.columns, t.rows, t.labels)}</div>
+           ${tableFoot(t, i)}`
+        : `<div class="rows empty" data-rows="${i}">This ran properly, and no
+             record matched these conditions.</div>`);
+  return `<div class="tcard ${t.layout}">
+    <h3>${esc(t.label)}</h3>
+    ${t.shows ? `<div class="sub">${esc(t.shows)}</div>` : ''}
+    <div class="tbody">${body}</div></div>`;
+}
+
+function drawReport(res) {
+  // Same report, same element. A modification updates what is on screen; it
+  // does not push another copy of the report underneath the first.
+  if (reportSession !== res.session_id || !reportPaint) {
+    reportPaint = liveCard();
+    reportSession = res.session_id;
+  }
+  // A dashboard needs the room a conversation does not.
+  document.querySelector('.wrap').classList.add('wide');
+  // ONE box while a report is open. The composer at the foot of the page asks
+  // for a different report; the box under the tables changes this one. Two of
+  // them on screen at once, one above the other, is a guess about which does
+  // what — so the foot goes away and comes back with the suggestions.
+  $('#foot').hidden = true;
+  sessionId = res.session_id;
+
+  const blocks = [];
+  (res.grid || []).forEach(g => g.tables.forEach(t => blocks.push(t)));
+  blocks.forEach((b, i) => { b.page_size = b.page_size || b.returned; b.index = i; });
+
+  // Assembled separately so that when there is nothing to say, no empty band
+  // is left sitting above the chat box.
+  const reply = [
+    res.error ? `<div class="err">${esc(res.error)}</div>${logHint(res)}` : '',
+    res.say ? `<div class="done">${esc(res.say)}</div>` : '',
+    res.empty ? `<div class="err">${esc(res.empty)}</div>` : '',
+    res.ask ? `<div class="askrow">
+      <p class="qn">${esc(res.ask.question)}</p>
+      <div class="opts">${(res.ask.options || []).map(o =>
+        `<button class="opt" data-choice="${esc(o)}">${optionHtml(o)}</button>`).join('')}</div>
+    </div>` : '',
+  ].join('');
+
+  // Rows are composed on the server (v1.3 §8A.3) — it knows each table's
+  // shape, so it decides what shares a row and what takes one alone. Here we
+  // only honour the count it settled on, which is what makes the widths in a
+  // row mathematically equal rather than content-dependent.
+  let seen = 0;
+  const grid = (res.grid || []).map(g => `
+    <section class="row cols-${g.cols}">${
+      g.tables.map(t => tableCard(t, seen++)).join('')}</section>`).join('');
+
+  const el = reportPaint(`
+    <div class="rhead">
+      <h2>${esc(res.title)}${res.modifications.length
+        ? ` <span class="mods">(${esc(res.modifications.join(', '))})</span>` : ''}
+        <span class="per">(${esc(res.period_label)})</span></h2>
+      <button class="ghost back" id="newReport">← New report</button>
+      <div class="sub">Period: ${esc(res.period_full)}${res.defaults_summary
+        ? ` <span class="sep">·</span> ${esc(res.defaults_summary)}` : ''}
+        <button class="link" id="modJump">Change something</button></div>
+    </div>
+
+    <div class="dash">${grid || '<div class="muted">Nothing to show yet.</div>'}</div>
+
+    ${reply ? `<div class="reply" id="reply">${reply}</div>` : ''}
+
+    <div class="modbox">
+      <input type="text" id="modText" autocomplete="off"
+             placeholder="Change anything? For example — last quarter instead, or just Tally deals">
+      <button class="ghost" id="modGo">Change it</button>
+    </div>
+
+    <details class="proof"><summary>Show the ${res.queries.length}
+      quer${res.queries.length === 1 ? 'y' : 'ies'} behind this</summary>
+      <div class="muted" style="margin:10px 0">Each one was checked against your
+        CRM's own fields before it ran.</div>
+      ${res.queries.map((q, i) => `
+        <div class="qblk"><div class="sqlhead" data-q="${i}">
+          <span class="muted"><b>${esc(q.label)}</b>
+            <span class="sep">·</span>${(q.elapsed_ms / 1000).toFixed(1)}s
+            <span class="tag ${q.verified ? 'brass' : 'err'}">${q.verified ? 'verified' : 'failed'}</span></span>
+          <span class="tabs">
+            <button class="tab on" data-t="sql">The query</button>
+            <button class="tab" data-t="api">What was sent</button>
+            <button class="ghost copy">Copy</button>
+          </span></div>
+        <pre class="pane" data-q="${i}" data-p="sql">${esc(q.sql)}</pre>
+        <div class="pane" data-q="${i}" data-p="api" hidden><pre>${
+          esc(JSON.stringify(q.api_payload || {}, null, 2))}</pre></div></div>`).join('')}
+    </details>`);
+
+  const shown = res.queries.map(() => 'sql');
+  el.querySelectorAll('.sqlhead[data-q] .tab').forEach(b => b.onclick = () => {
+    const i = b.closest('.sqlhead').dataset.q;
+    shown[i] = b.dataset.t;
+    b.closest('.tabs').querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
+    el.querySelectorAll(`.pane[data-q="${i}"]`).forEach(pn => pn.hidden = pn.dataset.p !== shown[i]);
   });
-  let extra = '';
+  el.querySelectorAll('.copy').forEach(btn => btn.onclick = e => {
+    const i = btn.closest('.sqlhead').dataset.q, q = res.queries[i];
+    navigator.clipboard.writeText(shown[i] === 'api'
+      ? JSON.stringify(q.api_payload, null, 2) : q.sql);
+    e.target.textContent = 'Copied';
+    setTimeout(() => e.target.textContent = 'Copy', 1200);
+  });
+  wirePager(el, blocks, res.session_id, '');
 
-  const paint = liveCard();
-  const draw = () => {
-    const params = view.parameters || [];
-    const host = paint(`
-      <p class="qn">${esc(view.name)}</p>
-      <div class="why">${esc(view.answers)}</div>
+  const box = el.querySelector('#modText');
+  const go = () => box.value.trim() && modify(box.value.trim());
+  el.querySelector('#modGo').onclick = go;
+  box.onkeydown = e => { if (e.key === 'Enter') go(); };
+  el.querySelector('#modJump').onclick = () => box.focus();
+  el.querySelector('#newReport').onclick = backToReports;
+  el.querySelectorAll('[data-choice]').forEach(b =>
+    b.onclick = () => modify('', b.dataset.choice));
 
-      <div class="pick">The ${view.metrics.length} tables you will get</div>
-      <ol class="tlist">${view.metrics.map(m =>
-        `<li>${esc(m.name)}${m.shows ? `<span>${esc(m.shows)}</span>` : ''}</li>`).join('')}</ol>
+  // The tables changed under them, so the answer has to come to where they
+  // are looking. Repainting the card replaced the input too, so the cursor
+  // goes back in it — a change usually leads to another one.
+  if (fromModify) {
+    (el.querySelector('#reply') || box)
+      .scrollIntoView({behavior: 'smooth', block: 'center'});
+    box.focus();
+  }
+  return el;
+}
 
-      ${params.length ? `<div class="pick" style="margin-top:20px">Built with these — change anything you disagree with</div>` : ''}
-      ${params.map(p => `
-        <div class="picker">
-          <h4>${esc(p.label)}${p.guessed
-            ? ' <span class="assumed">assumed — please check</span>' : ''}</h4>
-          <div class="opts">${p.options.map(o => {
-            const on = p.type === 'many'
-              ? (chosen[p.key] || []).includes(o) : chosen[p.key] === o;
-            return `<button class="opt ${on ? 'on' : ''}" data-k="${esc(p.key)}"
-              data-v="${esc(o)}" data-t="${esc(p.type)}">${optionHtml(o)}</button>`;
-          }).join('')}</div>
-        </div>`).join('')}
+// One line about a report on screen. The report changes in place — same page,
+// same title stem, only the tables that were affected re-run.
+async function modify(text, choice) {
+  if (busy) return;
+  said(text || choice);
+  setBusy(true, 'Changing it…');
+  fromModify = true;
+  try { render(await post('/api/modify',
+    {session_id: sessionId, text: text || '', choice: choice || ''})); }
+  catch { say('<div class="err">The tool could not be reached. Please try again.</div>'); }
+  finally { setBusy(false); fromModify = false; }
+}
 
-      <div class="picker">
-        <h4>Anything else you want in it?</h4>
-        <input type="text" class="extra" placeholder="Optional — for example, only deals above one lakh"
-               value="${esc(extra)}">
-      </div>
-
-      <div class="row" style="margin-top:4px">
-        <button id="runView">Build this report</button>
-        <button class="link" id="backViews">Back to the reports</button>
-      </div>`);
-
-    const box = host.querySelector('.extra');
-    box.oninput = () => { extra = box.value; };
-
-    host.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
-      const {k, v, t} = b.dataset;
-      if (t === 'many') {
-        const have = chosen[k] || [];
-        // Never leave a filter with nothing in it — unticking the last value
-        // would silently mean "no records at all".
-        const next = have.includes(v) ? have.filter(x => x !== v) : [...have, v];
-        chosen[k] = next.length ? next : have;
-      } else chosen[k] = v;
-      draw();
-    });
-    host.querySelector('#backViews').onclick = () => {
-      host.remove();
-      render({action: 'views', ask: lastAsk, views: viewSet});
-    };
-    host.querySelector('#runView').onclick = async () => {
-      if (busy) return;
-      startFresh();
-      said(view.name, view.answers + (extra ? ` · also: ${extra}` : ''));
-      setBusy(true, `Building ${view.metrics.length} tables…`);
-      try { render(await post('/api/view', {view_id: view.id, ask: lastAsk,
-        answers: chosen, extra, ...(listedFor || profile)})); }
-      catch { say('<div class="err">The tool could not be reached. Please try again.</div>'); }
-      finally { setBusy(false); }
-    };
-  };
-  draw();
+// A typed question, from wherever it was typed.
+async function askText(q) {
+  startFresh();
+  said(q);
+  setBusy(true, 'Working on it…');
+  lastAsk = q;
+  try { return render(await post('/api/ask',
+    {question: q, ...(listedFor || profile)})); }
+  catch { return say('<div class="err">The tool could not be reached. Please try again.</div>'); }
+  finally { setBusy(false); }
 }
 
 $('#askBtn').onclick = ask;
 $('#q').onkeydown = e => { if (e.key === 'Enter') ask(); };
-$('#showReps').onclick = () => {
-  if (viewSet.length) { startFresh(); render({action: 'views', ask: lastAsk, views: viewSet}); }
+// Back to the screen that has the suggestions AND the ask box — the one place
+// a new report starts, however you like to start one.
+function backToReports() {
+  startFresh();
+  $('#foot').hidden = false;
+  if (cardSet.length) render({action: 'cards', cards: cardSet});
   else loadReports();
-};
+  $('#q').focus();
+}
+
+$('#showReps').onclick = backToReports;
 loadStatus();
 showGate(true);
 drawGate();
